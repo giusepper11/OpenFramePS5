@@ -5,7 +5,8 @@ context: |
   The CPU planner selects resources and source timestamps. Rendering and
   presentation are future work. Game adapters own all resource handles.
   Use concise English for artifacts and keep the C API usable from C++.
-  Run `pnpm run check` for spec validation and host tests.
+  Use `docker compose run --rm --build dev` for spec validation and host tests.
+  The container runs `pnpm run check` against read-only source mounts.
   Mark synthetic data and reserve PS5 claims for measurements on hardware.
 skillsScope: project
 rules:

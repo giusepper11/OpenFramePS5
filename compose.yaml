@@ -1,0 +1,20 @@
+services:
+  dev:
+    build: .
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./CMakeLists.txt:/work/CMakeLists.txt:ro
+      - ./LICENSE:/work/LICENSE:ro
+      - ./cmake:/work/cmake:ro
+      - ./examples:/work/examples:ro
+      - ./include:/work/include:ro
+      - ./openspec:/work/openspec:ro
+      - ./src:/work/src:ro
+      - ./tests:/work/tests:ro
+      - linux-build:/work/build
+
+volumes:
+  linux-build:

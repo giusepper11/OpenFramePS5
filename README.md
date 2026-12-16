@@ -8,7 +8,45 @@ Adapters that can supply depth and motion vectors share the same public API.
 computes one candidate timestamp from two real frames. There is no GPU
 interpolation, upscaling, FSR implementation or console backend yet.
 
-## Build and run
+## Develop with Docker
+
+Use Docker Engine with Compose v2 and Buildx. From the repository root,
+build the development image and run the full check with
+
+```sh
+docker compose run --rm --build dev
+```
+
+On Windows with Docker Engine inside WSL 2, open the repository in that
+distribution and use `sudo docker compose run --rm --build dev` if the
+daemon requires it. You can also launch the same check from PowerShell
+when the default distribution hosts Docker.
+
+```powershell
+wsl.exe -u root -- docker compose run --rm --build dev
+```
+
+The image supplies GCC, CMake, Ninja, Node.js, pnpm and OpenSpec. The check
+validates specifications, builds the SDK and tests the planner, example and
+installed C++ consumer. These are Linux host checks with synthetic inputs.
+
+Edit files on the host. Compose mounts the source, tests, CMake files and
+OpenSpec tree read-only. The container runs as the unprivileged `node` user
+with networking disabled after the image build. Dependencies live in the
+image and the `linux-build` volume keeps incremental builds separate from
+native builds. Use `--build` again after changing the image or package files.
+
+```sh
+docker compose run --rm dev                 # Repeat after source edits
+docker compose run --rm dev bash            # Interactive development shell
+docker compose run --rm dev pnpm run spec:check
+```
+
+Inside the shell, use `pnpm run check` and then
+`./build/check/sdk/openframe_minimal`. Run commands that write OpenSpec
+artifacts or Codex skills on the host.
+
+## Native build
 
 Use CMake 3.21 or newer, a C99 compiler and a compatible build tool.
 The host build needs no graphics SDK. From the repository root, run
