@@ -13,10 +13,4 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build --config Release
-      - run: ctest --test-dir build -C Release --output-on-failure
-      - run: cmake --install build --config Release --prefix out
-      - run: cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH="${{ github.workspace }}/out"
-      - run: cmake --build build-consumer --config Release
-      - run: ctest --test-dir build-consumer -C Release --output-on-failure
+      - run: cmake -P cmake/check.cmake

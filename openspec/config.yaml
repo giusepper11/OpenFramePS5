@@ -1,0 +1,15 @@
+schema: spec-driven
+
+context: |
+  OpenFramePS5 is an experimental C99 SDK built with CMake 3.21+.
+  The CPU planner selects resources and source timestamps. Rendering and
+  presentation are future work. Game adapters own all resource handles.
+  Use concise English for artifacts and keep the C API usable from C++.
+  Run `pnpm run check` for spec validation and host tests.
+  Mark synthetic data and reserve PS5 claims for measurements on hardware.
+skillsScope: project
+rules:
+  specs:
+    - Describe observable results, fallback paths and invalid inputs.
+  tasks:
+    - Pair behavior changes with repeatable tests and separate any on-device checks.

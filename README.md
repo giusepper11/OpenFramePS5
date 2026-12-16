@@ -28,6 +28,34 @@ timestamps of 1,000,000 and 1,033,333 microseconds yield a candidate at
 1,016,666 microseconds. Resetting history returns the second real frame.
 This checks arithmetic and input selection only.
 
+## Developer checks
+
+Run `cmake -P cmake/check.cmake` from the repository root with a C++11
+compiler in addition to the build prerequisites. The same command runs in
+CI. It builds the Release SDK, runs the planner and example, installs into
+`build/check/install` and tests a separate C++ consumer against that install.
+Any failed step stops the check.
+
+For the [OpenSpec workflow](https://github.com/Fission-AI/OpenSpec), use
+Node.js 24 and pnpm 11. The CLI is a local development dependency.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run check
+```
+
+`pnpm run check` validates the specs and changes in strict mode before
+running the host checks. Use `pnpm run spec:check` for validation alone.
+The [frame planning spec](openspec/specs/frame-planning/spec.md) describes
+the current contract. To propose a change, run
+`pnpm exec openspec new change <change-name>` with a descriptive kebab-case
+name, then `pnpm exec openspec status --change <change-name>`.
+
+To enable the optional Codex integration on a fresh checkout, run
+`pnpm run spec:setup` and reopen the project in Codex. This generates the
+project skills under `.agents/skills/`. Use `$openspec-propose` to start
+a proposal. No global CLI installation is needed.
+
 ## Use the SDK
 
 Add the repository as a subdirectory of a CMake project with C enabled.
