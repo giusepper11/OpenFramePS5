@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 300" width="1280" height="300" role="img" aria-labelledby="title description">
-  <title id="title">OpenFrame — Frame Generation SDK for PS5</title>
+  <title id="title">OpenFrame — Frame Generation SDK for PlayStation 5</title>
   <desc id="description">A mint frame marks the calculated position of a moving sphere between two rendered frames.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2=".3">
@@ -15,9 +15,9 @@
   <rect width="1280" height="300" fill="url(#bg)"/>
   <rect x="660" width="620" height="300" fill="url(#grid)"/>
   <g font-family="Arial, Helvetica, sans-serif">
-    <text x="63" y="79" fill="#71f4ce" font-size="19" font-weight="bold" letter-spacing="4">C99  /  VULKAN 1.2</text>
-    <text x="56" y="173" fill="#fafbff" font-size="96" font-weight="bold" letter-spacing="-4">OpenFrame</text>
-    <text x="63" y="232" font-size="32" fill="#ccd6fa">Frame Generation SDK for PS5</text>
+    <text x="56" y="127" fill="#fafbff" font-size="96" font-weight="bold" letter-spacing="-4">OpenFrame</text>
+    <text x="63" y="181" font-size="29" fill="#ccd6fa">Frame Generation SDK for PlayStation 5</text>
+    <text x="63" y="235" fill="#71f4ce" font-size="20" font-weight="bold" letter-spacing=".4">Vulkan · FSR 3.1.6 · 4K Output · C/C++ Compatible</text>
     <g fill="#101a33" stroke="#899dd9" stroke-width="2">
       <rect x="665" y="84" width="164" height="116" rx="10"/>
       <rect x="859" y="84" width="164" height="116" rx="10" stroke="#71f4ce" fill="#123938"/>

@@ -1,8 +1,8 @@
-![OpenFrame — Frame Generation SDK for PS5](docs/media/openframe.svg)
+![OpenFrame — Frame Generation SDK for PlayStation 5](docs/media/openframe.svg)
 
-**OpenFrame** is an experimental C99 SDK for PS5 homebrew renderers. It uses
-color, depth and motion vectors to generate a frame between two rendered
-frames. Your Vulkan renderer keeps control of the queue, HUD and presentation.
+**OpenFrame** is an experimental frame generation SDK for PlayStation 5
+homebrew. It generates an intermediate frame between two rendered frames
+while your Vulkan renderer keeps control of the queue, HUD and presentation.
 
 [Integrate with Vulkan](docs/fg-vulkan.md) · [C example](examples/fg_vulkan.c) · [PS5 measurements](openspec/changes/migrate-viewers-embedded-fg/results.md) · [Build from source](docs/fg-vulkan.md#reproduce-from-the-source-tree)
 
@@ -29,10 +29,20 @@ rendering. Memory includes SDK and extra viewer resources, excluding existing
 renderer inputs, display buffers and driver allocations. These results cover
 one run per scene. [Timing, latency and image comparisons](openspec/changes/migrate-viewers-embedded-fg/results.md)
 
+## Technical specifications
+
+| Component | Details |
+|---|---|
+| Language | C99 implementation with a [C API](include/openframe/fg_vulkan.h) callable from C and C++ |
+| Graphics | Vulkan 1.2 with a compute queue and transfer support |
+| Frame generation | FG Compact uses FSR 3.1.6 optical flow and interpolation independently of the full upscaler |
+| Renderer inputs | Color, depth and motion vectors. See the [image contract](docs/fg-vulkan.md#image-contract) for formats and masks. |
+| Output | 720p or 1080p texture with embedded Vulkan, or paired 4K display frames from 1080p inputs with FG Compact |
+
 ## Integrate
 
-- **Already own presentation?** [Embedded Vulkan](docs/fg-vulkan.md) records into your command buffer and writes a 720p or 1080p RGBA16F midpoint. Start with the [image formats](docs/fg-vulkan.md#image-contract) and [example adapter](examples/fg_vulkan.c).
-- **Need paired 4K output?** [FG Compact](docs/compact.md) writes both frames to tiled UHD display slots. It runs independently of the full FSR upscaler.
+- **Already own presentation?** [Embedded Vulkan](docs/fg-vulkan.md) records into your command buffer. Start with the [example adapter](examples/fg_vulkan.c).
+- **Need paired 4K output?** [FG Compact](docs/compact.md) writes both frames to tiled UHD display slots.
 - **Exploring on a PC?** Run `docker compose run --rm --build dev` for portable CPU checks with synthetic inputs. See [native builds and CMake integration](docs/development.md).
 
 OpenFrame requires renderer integration. It does not intercept frames or
