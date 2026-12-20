@@ -21,7 +21,8 @@ wsl.exe -u root -- docker compose run --rm --build dev
 ```
 
 The image supplies GCC, CMake, Ninja, Node.js, pnpm and OpenSpec. The check
-validates specifications, builds the SDK and tests the planner, example,
+validates specifications, checks the embedded profile analyzer with
+synthetic tours, builds the SDK and tests the planner, example,
 quality lab and installed C++ consumer. These are Linux host checks with
 synthetic inputs.
 

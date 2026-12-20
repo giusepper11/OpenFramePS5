@@ -56,6 +56,38 @@ Enable SP_EMBEDDED=1 in addition to the paired flags to use the [embedded record
 
 Run the integration command below with SP_EMBEDDED=1. For PS5 builds retain the profile 19 packaging flags and add SP_EMBEDDED=1. Hangar uses profile 20. Sponza uses 21 to size its attachments to the processing extent. Save the numbered profile TSV, pace binary and corresponding compact budget log as profile.tsv, pace.bin and budget.tsv. Run `node tests/ps5/analyze_embedded.mjs Sponza DIRECTORY` or substitute Hangar. The analyzer checks tag sequencing and flip counts and excludes warmup frames.
 
+### Repeatability check
+
+Use at least three fresh launches per viewer for the v0.1.1 check. Keep
+the console, firmware, SDR display mode, build, SDK archive, assets and
+viewer settings fixed. Record their identifiers and the run order with
+the logs. Save each complete tour in a separate directory as described
+above. Keep failed attempts and record the reason for any missing files.
+Run from the repository root with the Node.js version used for development.
+
+```sh
+node tests/ps5/analyze_embedded.mjs Hangar hangar/1 hangar/2 hangar/3 > hangar.json
+node tests/ps5/analyze_embedded.mjs Sponza sponza/1 sponza/2 sponza/3 > sponza.json
+```
+
+Check the exit status before using a report. Multiple directories enable
+comparison. Duplicate pace files, malformed captures and inconsistent
+allocation sizes abort analysis. Verify build identity separately.
+A timestamp fallback anywhere or a measured interval above 25 ms produces
+a report and a failing exit status. Single-directory mode retains the
+original diagnostic output.
+
+Each section skips 30 warmup endpoints and measures 150 pairs in Hangar
+or 210 in Sponza. The summary gives minimum, median and maximum across
+runs per section, including the spread of individual run p95 intervals.
+The over-25-ms count sums measured intervals across runs. Full per-run
+records follow in command-line order. Check display FPS against 59.94 Hz,
+compare GPU milliseconds per pair and tracked peak bytes with the
+[baseline](../openspec/changes/migrate-viewers-embedded-fg/results.md),
+and inspect outliers before drawing conclusions. Short series describe
+variation and cannot establish a performance improvement. Sample-to-flip
+times exclude controller and panel delay.
+
 ## Integration checks
 
 Run `SP_COMPACT_PAIR=1 bash tests/ps5/check_compact.sh SPONZA_BIN HANGAR_BIN INVENTORY_DIR/inventory.h` with a Vulkan ICD supporting external host memory and ray queries. The test uses synthetic display slots. It checks rejected inputs, budget exhaustion, a midpoint across slots 3 and 0, and a reset. Only the console measures display throughput.

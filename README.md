@@ -27,7 +27,7 @@ midpoint brings the display rate to **59.94 FPS**. Simulation stays at 29.97 Hz.
 GPU time covers resolve, interpolation and presentation work, excluding scene
 rendering. Memory includes SDK and extra viewer resources, excluding existing
 renderer inputs, display buffers and driver allocations. These results cover
-one run per scene. [Timing, latency and image comparisons](openspec/changes/migrate-viewers-embedded-fg/results.md)
+one run per scene. [Baseline details](openspec/changes/migrate-viewers-embedded-fg/results.md) · [Three additional runs per demo](docs/ps5-repeatability.md) · [Repeat the benchmark](docs/compact.md#repeatability-check)
 
 ## Technical specifications
 

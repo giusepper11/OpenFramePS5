@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(OpenFramePS5 VERSION 0.1.0 LANGUAGES C)
+project(OpenFramePS5 VERSION 0.1.1 LANGUAGES C)
 
 add_library(openframe STATIC src/plan.c src/fsr31.c src/validate.c)
 add_library(OpenFrame::openframe ALIAS openframe)

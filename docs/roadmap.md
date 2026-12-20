@@ -1,6 +1,30 @@
 # OpenFramePS5 roadmap
 
-## Native FSR 3.1 release plan
+## v0.1.1 experimental preview
+
+The [v0.1.0 measurements](../openspec/changes/migrate-viewers-embedded-fg/results.md)
+cover one PS5 tour per viewer with 1080p processing and 4K SDR presentation.
+The patch adds repeat-run analysis and keeps the SDK API and rendering path
+unchanged. No speedup is claimed.
+
+| Check | Results and follow-up work |
+| --- | --- |
+| Host regression | Synthetic trace tests, C tests, installed consumers and strict spec validation passed with `docker compose run --rm --build dev`. |
+| Console repeatability | [Three tours per viewer completed](ps5-repeatability.md) with no measured intervals above 25 ms. Sponza midpoint metrics varied slightly. |
+| Sponza interaction | [Manual verification](../openspec/changes/add-sponza-homebrew/tasks.md) of camera movement, tour, FG toggle and exit remains open. The timed tours suppress manual input. |
+| Memory coverage | [Viewer telemetry](ps5-repeatability.md#timing-and-memory) covers all six launches. The separate [retail memory task](../openspec/changes/characterize-ps5-memory-budget/tasks.md) requires a manual session with operator context. |
+| Spec maintenance | Review completed changes in dependency order, reconcile overlapping requirements, update links to moved reports and validate the archived tree. |
+
+## Next experiment
+
+For v0.2.0, compare the current single-fence submission with an overlapping
+implementation. Alternate runs under the same conditions. Check image
+equivalence, reset handling and missed flips before interpreting changes
+in sample-to-flip time. Controller and panel latency require separate
+instrumentation. Further work includes motion quality, a playable adapter
+and evaluation of 120 Hz and VRR on compatible hardware.
+
+## Historical native FSR 3.1 release plan
 
 PS5 is the sole deployment target. The installed v1 planner selects
 resources and a candidate timestamp. It cannot render or present frames.

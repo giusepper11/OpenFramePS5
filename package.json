@@ -2,7 +2,7 @@
   "name": "openframeps5-dev",
   "private": true,
   "scripts": {
-    "check": "pnpm run spec:check && cmake -P cmake/check.cmake",
+    "check": "pnpm run spec:check && node --test tests/ps5/test_analyze_embedded.mjs && cmake -P cmake/check.cmake",
     "spec:check": "openspec validate --all --strict --no-interactive",
     "spec:setup": "openspec init --tools codex --scope project --profile core --no-animation"
   },
