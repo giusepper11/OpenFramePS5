@@ -2,6 +2,9 @@ schema: spec-driven
 
 context: |
   OpenFramePS5 is an experimental C99 SDK built with CMake 3.21+.
+  PlayStation 5 is the sole production target. Keep host CPU references
+  and optional Vulkan experiments separate from the installed library.
+  Follow docs/roadmap.md and docs/ps5-architecture.md for GPU work.
   The CPU planner selects resources and source timestamps. Rendering and
   presentation are future work. Game adapters own all resource handles.
   Use concise English for artifacts and keep the C API usable from C++.

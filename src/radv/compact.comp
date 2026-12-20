@@ -1,0 +1,62 @@
+#version 450
+// Resolve only real frames, in linear light at the render resolution.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,rgba32f) readonly uniform image2D rawColor;
+layout(binding=1,rg32f) readonly uniform image2D motion;
+layout(binding=2,r32f) readonly uniform image2D depth;
+layout(binding=3,rgba16f) readonly uniform image2D history;
+layout(binding=4,r32f) readonly uniform image2D oldDepth;
+layout(binding=5,r32f) readonly uniform image2D reactive;
+layout(binding=6,rgba16f) writeonly uniform image2D resolved;
+layout(binding=7,std140) uniform Frame { vec4 params; };
+
+void main()
+{
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(resolved);
+    if (any(greaterThanEqual(p,size))) return;
+
+    // The projection moves geometry by +jitter pixels. Reconstruct the
+    // unjittered center and bound history with this frame's neighborhood.
+    vec3 lo=vec3(3.4e38),hi=vec3(-3.4e38);
+    vec3 current=vec3(0),mean=vec3(0);
+    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+        ivec2 offset=ivec2(x,y);
+        vec3 c=imageLoad(rawColor,clamp(p+offset,ivec2(0),size-1)).rgb;
+        vec2 weight=max(1.0-abs(vec2(offset)-params.xy),vec2(0));
+        current+=c*(weight.x*weight.y);
+        mean+=c*(1.0/9.0);
+        lo=min(lo,c);
+        hi=max(hi,c);
+    }
+    float reflection=smoothstep(0.03,0.32,imageLoad(reactive,p).x);
+    // A small bounded detail correction offsets the repeated bilinear
+    // history filter. Avoid boosting the high-frequency reflection mask.
+    current=clamp(current+(current-mean)*mix(0.16,0.03,reflection),lo,hi);
+    vec2 before=vec2(p)+imageLoad(motion,p).xy;
+    if (params.z==0.0 && all(greaterThanEqual(before,vec2(0))) &&
+        all(lessThanEqual(before,vec2(size-1)))) {
+        // Motion excludes projection jitter. Reject each history tap
+        // separately so a nearer silhouette cannot bleed into a reveal.
+        float z=imageLoad(depth,p).x;
+        float scale=max(1.0-z,0.0001);
+        vec4 sum=vec4(0);
+        for (int i=0;i<4;i++) {
+            ivec2 q=ivec2(floor(before))+ivec2(i&1,i>>1);
+            vec2 w=1.0-abs(vec2(q)-before);
+            q=min(q,size-1);
+            float dz=abs(imageLoad(oldDepth,q).x-z)/scale;
+            float valid=1.0-smoothstep(0.035,0.12,dz);
+            sum+=vec4(imageLoad(history,q).rgb,1)*(valid*w.x*w.y);
+        }
+        vec3 old=clamp(sum.rgb/max(sum.a,0.0001),lo,hi);
+        // Reflections move independently of surface vectors. Average small
+        // variations longer, but follow large changes without a bright trail.
+        vec3 luma=vec3(0.2126,0.7152,0.0722);
+        float delta=abs(dot(old-current,luma));
+        float change=smoothstep(0.04,0.24,delta);
+        float blend=mix(0.66,0.78,reflection)-change*mix(0.22,0.50,reflection);
+        current=mix(current,old,blend*sum.a);
+    }
+    imageStore(resolved,p,vec4(current,1));
+}

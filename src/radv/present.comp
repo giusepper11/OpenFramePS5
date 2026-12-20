@@ -1,0 +1,185 @@
+#version 450
+#if defined(SP_COMPACT_DETAIL) && (!defined(SP_COMPACT_STABLE) || !defined(SP_COMPACT))
+#error Detail requires stable Compact
+#endif
+layout(local_size_x=8,local_size_y=8) in;
+#ifdef SP_FP16
+layout(binding=0,rgba16f) uniform readonly image2D source;
+#else
+layout(binding=0,rgba32f) uniform readonly image2D source;
+#endif
+layout(binding=1,std430) writeonly buffer Scanout { uint pixels[]; };
+layout(binding=2,std430) readonly buffer Overlay {
+    uint x0,y0,width,height;
+    uint panel,accent,stripe,scale;
+    uint left,top,pitch,reserved;
+    uint colors[4];
+    uint columns[4][256];
+} hud;
+
+#ifdef SP_COMPACT
+// Each 8x8 output group needs a 4x4 source tile plus a two-pixel halo.
+// Read one texel per lane, including the clamped halo on the outer edges.
+#ifdef SP_COMPACT_GUARD
+#ifndef SP_COMPACT_DETAIL
+#error Midpoint guard requires adaptive detail
+#endif
+layout(binding=3,rgba16f) uniform readonly image2D previousReal;
+layout(binding=4,rgba16f) uniform readonly image2D currentReal;
+shared vec3 patchColor[192];
+#else
+shared vec3 patchColor[64];
+#endif
+
+vec4 weights(int lane)
+{
+    // Pixel centers map to n - 0.25 and n + 0.25 at exactly 2x scale.
+    const vec4 quarter=vec4(-9.,111.,29.,-3.)/128.;
+    return (lane&1)==0 ? quarter.wzyx : quarter;
+}
+
+#ifdef SP_COMPACT_DETAIL
+// Positive taps with the same centroid as the cubic phase (1.25 or 1.75).
+// Subtracting this low pass preserves flat fields and linear ramps.
+vec4 lowWeights(int lane)
+{
+    const vec4 quarter=vec4(8.,34.,20.,2.)/64.;
+    return (lane&1)==0 ? quarter.wzyx : quarter;
+}
+#endif
+
+void loadPatch()
+{
+    ivec2 lane=ivec2(gl_LocalInvocationID.xy);
+    ivec2 tap=ivec2(gl_WorkGroupID.xy)*4+lane-ivec2(2);
+    tap=clamp(tap,ivec2(0),imageSize(source)-1);
+    patchColor[gl_LocalInvocationIndex]=imageLoad(source,tap).bgr;
+#ifdef SP_COMPACT_GUARD
+    if (hud.reserved!=0u) {
+        patchColor[64u+gl_LocalInvocationIndex]=imageLoad(previousReal,tap).bgr;
+        patchColor[128u+gl_LocalInvocationIndex]=imageLoad(currentReal,tap).bgr;
+    }
+#endif
+    barrier();
+}
+
+vec3 resolve2x(int offset,bool midpoint)
+{
+    ivec2 lane=ivec2(gl_LocalInvocationID.xy);
+    ivec2 base=(lane+ivec2(1))/2;
+    int i=offset+base.y*8+base.x;
+    vec4 wx=weights(lane.x),wy=weights(lane.y);
+#ifdef SP_COMPACT_DETAIL
+    vec4 lx=lowWeights(lane.x),ly=lowWeights(lane.y);
+    vec3 low=vec3(0.);
+#endif
+    vec3 value=vec3(0.);
+    for (int y=0;y<4;y++) {
+        int j=i+y*8;
+        value+=wy[y]*(wx.x*patchColor[j]+wx.y*patchColor[j+1]+
+                      wx.z*patchColor[j+2]+wx.w*patchColor[j+3]);
+#ifdef SP_COMPACT_DETAIL
+        low+=ly[y]*(lx.x*patchColor[j]+lx.y*patchColor[j+1]+
+                    lx.z*patchColor[j+2]+lx.w*patchColor[j+3]);
+#endif
+    }
+    // Bound negative lobes to the central 2x2 neighborhood in linear light.
+    vec3 a=patchColor[i+9],b=patchColor[i+10],c=patchColor[i+17],d=patchColor[i+18];
+#ifdef SP_COMPACT_DETAIL
+    // Keep the correction continuous across input pixel boundaries. Gate
+    // near-black noise and taper contrast at hard edges before clamping.
+    const vec3 luma=vec3(0.0722,0.7152,0.2126);
+    vec3 detail=value-low;
+    float strength=dot(abs(detail),luma);
+    float range=dot(max(max(a,b),max(c,d))-min(min(a,b),min(c,d)),luma);
+    // Interpolated frames have already been resampled. The same gain on
+    // both phases accentuates their difference in high-frequency contrast.
+    float gain=(midpoint ? 1.24 : 0.24);
+    gain*=smoothstep(0.0006,0.004,strength)/(1.0+3.0*range);
+    value+=gain*detail;
+#endif
+#ifdef SP_COMPACT_STABLE
+    if (midpoint) {
+        // Recover detail lost in midpoint resampling. Use the four nearest
+        // cross taps around the output's closest input texel. Attenuate the
+        // boost at hard silhouettes and avoid amplifying sub-code noise.
+        int center=offset+(2+lane.y/2)*8+2+lane.x/2;
+        vec3 avg=0.25*(patchColor[center-1]+patchColor[center+1]+
+                       patchColor[center-8]+patchColor[center+8]);
+        vec3 detail=patchColor[center]-avg;
+        float magnitude=dot(abs(detail),vec3(0.0722,0.7152,0.2126));
+        float gain=0.32*smoothstep(0.001,0.008,magnitude)/
+                   (1.0+6.0*magnitude);
+        value+=gain*detail;
+    }
+#endif
+    return clamp(value,min(min(a,b),min(c,d)),max(max(a,b),max(c,d)));
+}
+#endif
+
+vec3 encodeSDR(vec3 v)
+{
+    v=clamp(v,0.,1.);
+    return mix(1.055*pow(v,vec3(1./2.4))-.055,12.92*v,lessThanEqual(v,vec3(.0031308)));
+}
+
+#ifdef SP_COMPACT_PAIR
+#ifndef SP_COMPACT_GUARD
+#error Paired presentation requires guarded Compact
+#endif
+layout(binding=5,std430) writeonly buffer Endpoint { uint realPixels[]; };
+#endif
+
+uint compose(vec3 srgb,uint x,uint y)
+{
+    uint rgb=packUnorm4x8(vec4(srgb,1.));
+    if (x-hud.x0<hud.width && y-hud.y0<hud.height) {
+        rgb=x-hud.x0<hud.stripe ? hud.accent : hud.panel+((rgb>>3)&0x001f1f1fu);
+        if (x>=hud.left && y>=hud.top) {
+            uint line=(y-hud.top)/hud.pitch, bit=((y-hud.top)%hud.pitch)/hud.scale;
+            uint column=(x-hud.left)/hud.scale;
+            if (line<4u && column<256u && bit<7u) {
+                if ((hud.columns[line][column]&(1u<<bit))!=0u) rgb=hud.colors[line];
+            }
+        }
+    }
+    return rgb;
+}
+
+void main()
+{
+    uvec2 pos=gl_GlobalInvocationID.xy;
+    uint x=pos.x,y=pos.y;
+    // SW_64KB_R_X, 128x128 macrotiles, zero pipe/bank swizzle.
+    uint tile=(y/128u*30u+x/128u)<<14;
+    uint row=((y&7u)<<2)^((y&120u)<<3)^((y&8u)<<7)^((y&64u)<<6);
+    uint col=(x&3u)^((x&28u)<<3)^((x&32u)<<4)^((x&64u)<<2)^((x&80u)<<7);
+#ifdef SP_COMPACT
+    loadPatch();
+#ifdef SP_COMPACT_STABLE
+    bool midpoint=hud.reserved!=0u;
+#else
+    bool midpoint=false;
+#endif
+    vec3 srgb=encodeSDR(resolve2x(0,midpoint));
+#ifdef SP_COMPACT_GUARD
+    if (midpoint) {
+        // Evaluate both real samples exactly as presented, before the HUD.
+        // Only damp deviations beyond two code values. A moving feature
+        // may legitimately cross this pixel between the real frames, so
+        // limit the correction to nine codes even for large deviations.
+        vec3 a=encodeSDR(resolve2x(64,false));
+        vec3 b=encodeSDR(resolve2x(128,false));
+#ifdef SP_COMPACT_PAIR
+        // Reuse the unmodified endpoint. Only the midpoint receives the guard.
+        realPixels[tile+(row^col)]=compose(b,x,y);
+#endif
+        vec3 target=clamp(srgb,min(a,b)-2./255.,max(a,b)+2./255.);
+        srgb+=0.75*clamp(target-srgb,-12./255.,12./255.);
+    }
+#endif
+#else
+    vec3 srgb=encodeSDR(imageLoad(source,ivec2(pos)).bgr);
+#endif
+    pixels[tile+(row^col)]=compose(srgb,x,y);
+}

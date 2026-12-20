@@ -9,12 +9,27 @@ services:
       - ./CMakeLists.txt:/work/CMakeLists.txt:ro
       - ./LICENSE:/work/LICENSE:ro
       - ./cmake:/work/cmake:ro
+      - ./docs/adapter.md:/work/docs/adapter.md:ro
       - ./examples:/work/examples:ro
       - ./include:/work/include:ro
+      - ./games:/work/games:ro
       - ./openspec:/work/openspec:ro
       - ./src:/work/src:ro
       - ./tests:/work/tests:ro
       - linux-build:/work/build
+
+  vulkan:
+    extends: dev
+    profiles: [vulkan]
+    build:
+      context: .
+      target: vulkan
+    command: >-
+      sh -ec 'cmake -S . -B build/vulkan -DCMAKE_BUILD_TYPE=Release
+      -DOPENFRAME_ENABLE_VULKAN_TESTS=ON &&
+      cmake --build build/vulkan --target openframe_vulkan_parity &&
+      OPENFRAME_VULKAN_SOFTWARE=1 ctest --test-dir build/vulkan
+      -R ^vulkan_ -V --no-tests=error'
 
 volumes:
   linux-build:

@@ -1,0 +1,89 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer InputA { uint words[]; } input_a;
+layout(set = 0, binding = 1, std430) readonly buffer InputB { uint words[]; } input_b;
+layout(set = 0, binding = 2, std430) writeonly buffer Output { uint words[]; } output_rgb;
+layout(set = 0, binding = 3, std430) writeonly buffer Support { uint words[]; } output_mask;
+
+layout(push_constant, std430) uniform Parameters {
+    uint width;
+    uint height;
+    uint stride_a;
+    uint stride_b;
+    uint stride_out;
+    int dx;
+    int dy;
+} params;
+
+uvec3 unpack_rgb(uint word)
+{
+    return (uvec3(word) >> uvec3(0u, 8u, 16u)) & 255u;
+}
+
+uint pack_rgb(uvec3 rgb)
+{
+    return rgb.r | (rgb.g << 8u) | (rgb.b << 16u);
+}
+
+uint pixel_index(uvec2 p, uint stride)
+{
+    return p.y * stride + p.x;
+}
+
+#if KERNEL == 2
+uvec3 tap(uvec2 p, bool second)
+{
+    if (second)
+        return unpack_rgb(input_b.words[pixel_index(p, params.stride_b)]);
+    return unpack_rgb(input_a.words[pixel_index(p, params.stride_a)]);
+}
+
+bool sample_half(ivec2 p2, bool second, out uvec3 rgb)
+{
+    ivec2 last = 2 * (ivec2(params.width, params.height) - 1);
+    if (any(lessThan(p2, ivec2(0))) || any(greaterThan(p2, last)))
+        return false;
+
+    // Duplicate taps on integer axes, including the last row and column.
+    uvec2 lo = uvec2(p2 / 2);
+    uvec2 hi = uvec2((p2 + 1) / 2);
+    rgb = (tap(lo, second) + tap(uvec2(hi.x, lo.y), second) +
+           tap(uvec2(lo.x, hi.y), second) + tap(hi, second) + 2u) / 4u;
+    return true;
+}
+#endif
+
+void main()
+{
+    uvec2 p = gl_GlobalInvocationID.xy;
+    if (p.x >= params.width || p.y >= params.height)
+        return;
+
+    uint dst = pixel_index(p, params.stride_out);
+    uint a = input_a.words[pixel_index(p, params.stride_a)];
+#if KERNEL == 0
+    output_rgb.words[dst] = a & 0x00ffffffu;
+#elif KERNEL == 1
+    uint b = input_b.words[pixel_index(p, params.stride_b)];
+    output_rgb.words[dst] = pack_rgb((unpack_rgb(a) + unpack_rgb(b)) / 2u);
+#elif KERNEL == 2
+    ivec2 p2 = 2 * ivec2(p);
+    ivec2 d = ivec2(params.dx, params.dy);
+    uvec3 from_a, from_b;
+    bool valid_a = sample_half(p2 - d, false, from_a);
+    bool valid_b = sample_half(p2 + d, true, from_b);
+    uvec3 result = unpack_rgb(a);
+    if (valid_a && valid_b)
+        result = (from_a + from_b) / 2u;
+    else if (valid_a)
+        result = from_a;
+    else if (valid_b)
+        result = from_b;
+    output_rgb.words[dst] = pack_rgb(result);
+    output_mask.words[dst] = uint(valid_a) | (uint(valid_b) << 1u);
+#else
+#error Unrecognized parity kernel
+#endif
+}

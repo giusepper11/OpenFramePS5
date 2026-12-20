@@ -1,0 +1,2 @@
+# Design
+Alternate two renderer depth attachments. Reuse current motion. The host owns the midpoint and a fence, records the SDK and existing paired presentation together and commits after completion. Expose read-only pending endpoint views instead of copying them. Sponza uses layered correction with borrowed old depth. Hangar omits those maps. Report SDK, incremental viewer allocations and display separately. Compare profile 19 images, GPU time and confirmed flips. Sample-to-confirmation is a software proxy. Restore previous images on regression.

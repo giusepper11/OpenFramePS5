@@ -1,0 +1,32 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,rg32f) readonly uniform image2D motion;
+layout(binding=1,rgba16f) readonly uniform image2D background;
+layout(binding=2,rgba32f) readonly uniform image2D layer;
+layout(binding=3,r32ui) uniform uimage2D nearMap;
+layout(binding=4,r32ui) uniform uimage2D farMap;
+layout(binding=5,std140) uniform Frame { layout(offset=160) vec2 jitter; };
+
+// Forward-project each visible source into its own midpoint grid. The high
+// byte ranks by distance to the target sample, with stable tie breaking.
+void project(ivec2 src, vec2 velocity, bool foreground) {
+    vec2 target=vec2(src)-jitter+0.5*velocity;
+    ivec2 origin=ivec2(floor(target));
+    for (int i=0;i<4;i++) {
+        ivec2 dst=origin+ivec2(i&1,i>>1);
+        if (any(lessThan(dst,ivec2(0))) || any(greaterThanEqual(dst,imageSize(motion)))) continue;
+        vec2 d=vec2(dst)-target;
+        uint score=255u-uint(126.0*dot(d,d));
+        uint packed=(score<<24)|(uint(src.y)<<12)|uint(src.x);
+        if (foreground) imageAtomicMax(nearMap,dst,packed);
+        else imageAtomicMax(farMap,dst,packed);
+    }
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,imageSize(motion)))) return;
+    vec4 state=imageLoad(layer,p);
+    if (state.w>0.0) project(p,imageLoad(motion,p).xy,true);
+    if (imageLoad(background,p).a>0.0) project(p,state.xy,false);
+}

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(OpenFrameConsumer LANGUAGES CXX)
+project(OpenFrameConsumer LANGUAGES C CXX)
 
 find_package(OpenFrame CONFIG REQUIRED)
 add_executable(consumer main.cpp)
@@ -8,3 +8,14 @@ target_link_libraries(consumer PRIVATE OpenFrame::openframe)
 
 enable_testing()
 add_test(NAME installed_sdk COMMAND consumer)
+
+set(template "${OpenFrame_DIR}/../../../share/OpenFrame/examples/adapter.c")
+configure_file("${template}" adapter.cpp COPYONLY)
+add_executable(adapter_c "${template}")
+add_executable(adapter_cpp "${CMAKE_CURRENT_BINARY_DIR}/adapter.cpp")
+set_target_properties(adapter_c PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+set_target_properties(adapter_cpp PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+foreach(target adapter_c adapter_cpp)
+    target_link_libraries(${target} PRIVATE OpenFrame::openframe)
+    add_test(NAME installed_${target} COMMAND ${target})
+endforeach()

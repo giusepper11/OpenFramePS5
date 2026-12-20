@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 300" width="1280" height="300" role="img" aria-labelledby="title description">
+  <title id="title">OpenFrame — Frame Generation SDK for PS5</title>
+  <desc id="description">A mint frame marks the calculated position of a moving sphere between two rendered frames.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3">
+      <stop stop-color="#0b1021"/><stop offset="1" stop-color="#19284a"/>
+    </linearGradient>
+    <radialGradient id="orb" cx=".3" cy=".2" r=".85">
+      <stop stop-color="#f4ffff"/><stop offset=".55" stop-color="#98acff"/><stop offset="1" stop-color="#435de2"/>
+    </radialGradient>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#8296d5" opacity=".32"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="300" fill="url(#bg)"/>
+  <rect x="660" width="620" height="300" fill="url(#grid)"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="63" y="79" fill="#71f4ce" font-size="19" font-weight="bold" letter-spacing="4">C99  /  VULKAN 1.2</text>
+    <text x="56" y="173" fill="#fafbff" font-size="96" font-weight="bold" letter-spacing="-4">OpenFrame</text>
+    <text x="63" y="232" font-size="32" fill="#ccd6fa">Frame Generation SDK for PS5</text>
+    <g fill="#101a33" stroke="#899dd9" stroke-width="2">
+      <rect x="665" y="84" width="164" height="116" rx="10"/>
+      <rect x="859" y="84" width="164" height="116" rx="10" stroke="#71f4ce" fill="#123938"/>
+      <rect x="1053" y="84" width="164" height="116" rx="10"/>
+    </g>
+    <path d="M675 168 Q941 46 1207 168" fill="none" stroke="#a0b4f9" stroke-dasharray="5 6" stroke-width="2"/>
+    <circle cx="710" cy="153" r="23" fill="url(#orb)"/>
+    <circle cx="941" cy="107" r="23" fill="#71f4ce"/>
+    <circle cx="1172" cy="153" r="23" fill="url(#orb)"/>
+    <g font-size="18" text-anchor="middle" font-weight="bold" fill="#c8d4ff" letter-spacing="1">
+      <text x="747" y="235">RENDERED</text>
+      <text x="941" y="235" fill="#71f4ce">GENERATED</text>
+      <text x="1135" y="235">RENDERED</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,168 @@
+#version 450
+
+const int BLOCK = 8;
+const int MARGIN = 4;
+const int RADIUS = 2 * MARGIN;
+const int DIAMETER = 2 * RADIUS + 1;
+const int CANDIDATES = DIAMETER * DIAMETER;
+const int LANES = BLOCK * BLOCK;
+const int BINS = 511;
+
+layout(push_constant, std430) uniform Layout {
+    uint width, height, strideA, strideB;
+} image;
+
+ivec2 displacement(int candidate)
+{
+    return ivec2(candidate % DIAMETER, candidate / DIAMETER) - RADIUS;
+}
+
+#if PASS != 2
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer EndpointA { uint pixelsA[]; };
+layout(std430, binding = 1) readonly buffer EndpointB { uint pixelsB[]; };
+
+ivec3 rgb(uint word)
+{
+    return ivec3(uvec3(word, word >> 8, word >> 16) & 255u);
+}
+
+ivec2 firstPosition(ivec2 midpoint, ivec2 shift)
+{
+    // Removing the odd bit gives mathematical floor after division by two.
+    return midpoint - (shift - (shift & 1)) / 2;
+}
+
+ivec3 difference(ivec2 a, ivec2 shift)
+{
+    ivec2 b = a + shift;
+    return rgb(pixelsB[uint(b.y) * image.strideB + uint(b.x)]) -
+           rgb(pixelsA[uint(a.y) * image.strideA + uint(a.x)]);
+}
+#else
+layout(local_size_x = 1) in;
+#endif
+
+#if PASS != 1
+struct Rank {
+    int winner, best, second, ties;
+};
+
+void consider(inout Rank rank, int index, int cost)
+{
+    if (cost < rank.best) {
+        rank = Rank(index, cost, rank.best, 1);
+    } else {
+        rank.second = min(rank.second, cost);
+        if (cost == rank.best)
+            ++rank.ties;
+    }
+}
+#endif
+
+#if PASS != 0
+struct Candidate {
+    int exposure, cost;
+};
+#endif
+
+#if PASS == 0
+struct BlockRecord {
+    int dx, dy, best, second, gap, ties, confidence;
+};
+layout(std430, binding = 2) writeonly buffer Blocks { BlockRecord blocks[]; };
+shared int costs[CANDIDATES];
+
+void main()
+{
+    ivec2 block = ivec2(gl_WorkGroupID.xy);
+    ivec2 start = max(block * BLOCK, ivec2(MARGIN));
+    ivec2 end = min((block + 1) * BLOCK, ivec2(image.width, image.height) - MARGIN);
+    ivec2 extent = end - start;
+    int samples = extent.x * extent.y * 3;
+
+    for (int index = int(gl_LocalInvocationIndex); index < CANDIDATES; index += LANES) {
+        ivec2 shift = displacement(index);
+        ivec2 a = firstPosition(start, shift);
+        int cost = 0;
+        for (int y = 0; y < extent.y; ++y) {
+            for (int x = 0; x < extent.x; ++x) {
+                ivec3 d = abs(difference(a + ivec2(x, y), shift));
+                cost += d.x + d.y + d.z;
+            }
+        }
+        costs[index] = cost;
+    }
+    barrier();
+    if (gl_LocalInvocationIndex == 0) {
+        Rank rank = Rank(0, 0x7fffffff, 0x7fffffff, 0);
+        for (int index = 0; index < CANDIDATES; ++index)
+            consider(rank, index, costs[index]);
+        ivec2 shift = displacement(rank.winner);
+        int gap = rank.second - rank.best;
+        // Confidence codes follow the quality library's Confidence enum.
+        int confidence = gap < 2 * samples ? 2 : (rank.best <= 6 * samples ? 0 : 1);
+        uint target = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+        blocks[target] = BlockRecord(shift.x, shift.y, rank.best, rank.second, gap, rank.ties, confidence);
+    }
+}
+#elif PASS == 1
+layout(std430, binding = 3) writeonly buffer Candidates { Candidate candidates[]; };
+shared uint histogram[BINS];
+
+void main()
+{
+    uint index = gl_WorkGroupID.x;
+    int lane = int(gl_LocalInvocationIndex);
+    ivec2 shift = displacement(int(index));
+    ivec2 a = firstPosition(ivec2(MARGIN), shift);
+    ivec2 extent = ivec2(image.width, image.height) - 2 * MARGIN;
+    int pixels = extent.x * extent.y;
+
+    for (int bin = lane; bin < BINS; bin += LANES)
+        histogram[bin] = 0;
+    barrier();
+    for (int pixel = lane; pixel < pixels; pixel += LANES) {
+        ivec3 bins = 255 + difference(a + ivec2(pixel % extent.x, pixel / extent.x), shift);
+        atomicAdd(histogram[bins.x], 1u);
+        atomicAdd(histogram[bins.y], 1u);
+        atomicAdd(histogram[bins.z], 1u);
+    }
+    barrier();
+    if (lane == 0) {
+        uint medianRank = uint(pixels * 3 / 2);
+        uint count = 0;
+        int center = 0;
+        while ((count += histogram[center]) < medianRank)
+            ++center;
+        int cost = 0;
+        for (int bin = 0; bin < BINS; ++bin)
+            cost += int(histogram[bin]) * abs(bin - center);
+        candidates[index] = Candidate(center - 255, cost);
+    }
+}
+#else
+layout(std430, binding = 3) readonly buffer Candidates { Candidate candidates[]; };
+layout(std430, binding = 4) writeonly buffer Summary {
+    int dx, dy, exposure, best, second, gap, ties, reliable;
+} summary;
+
+void main()
+{
+    Rank rank = Rank(0, 0x7fffffff, 0x7fffffff, 0);
+    for (int index = 0; index < CANDIDATES; ++index)
+        consider(rank, index, candidates[index].cost);
+    ivec2 shift = displacement(rank.winner);
+    int samples = (int(image.width) - 2 * MARGIN) * (int(image.height) - 2 * MARGIN) * 3;
+    int gap = rank.second - rank.best;
+    bool reliable = rank.best <= 9 * samples && (gap >= 2 * samples || (rank.best == 0 && gap > 0));
+    summary.dx = shift.x;
+    summary.dy = shift.y;
+    summary.exposure = candidates[rank.winner].exposure;
+    summary.best = rank.best;
+    summary.second = rank.second;
+    summary.gap = gap;
+    summary.ties = rank.ties;
+    summary.reliable = int(reliable);
+}
+#endif

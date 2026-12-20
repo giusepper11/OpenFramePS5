@@ -1,0 +1,12 @@
+unsigned profile, groups, frames, counts[64], first[64];
+float *tracks;
+struct buffer transforms, instances, storage[65], scratch;
+VkAccelerationStructureKHR as[65];
+VkAccelerationStructureGeometryKHR geom[65];
+VkDeviceAddress scratch_address;
+PFN_vkCreateAccelerationStructureKHR CreateAccelerationStructureKHR;
+PFN_vkDestroyAccelerationStructureKHR DestroyAccelerationStructureKHR;
+PFN_vkGetAccelerationStructureBuildSizesKHR GetAccelerationStructureBuildSizesKHR;
+PFN_vkGetAccelerationStructureDeviceAddressKHR GetAccelerationStructureDeviceAddressKHR;
+PFN_vkCmdBuildAccelerationStructuresKHR CmdBuildAccelerationStructuresKHR;
+PFN_vkGetBufferDeviceAddress GetBufferDeviceAddress;
