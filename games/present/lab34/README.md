@@ -29,9 +29,14 @@ retains ownership and no frame callbacks run.
 The renderer creates an exclusive, owner-only, 16 KiB POSIX shared
 memory object keyed by application ID. Only the request, format version,
 app ID, X2 factor, Flow 33 setting and result cross processes. The
-controller opens an existing offer once. It never creates a substitute.
-The owner waits up to 500 ten-millisecond polls and the controller waits
-up to 1,500. A client timeout does not retire GPU leases. The owner must
+controller checks for an existing offer immediately and up to 500 more
+times at 10 ms intervals while the same application remains active.
+It retries a missing page, a zero-length page or a zero state during
+initialization. An invalid published offer fails immediately. The
+controller never creates a substitute or retries a claimed session.
+The owner waits up to 500 ten-millisecond polls for a request and the
+controller waits up to 1,500 polls for its result after claiming the offer.
+A client timeout does not retire GPU leases. The owner must
 bound its own waits. The creator unlinks its page on normal return.
 Use this channel only between trusted local participants. Same-user
 processes can report fabricated results. A receipt alone does not prove
@@ -123,12 +128,20 @@ The PS5 cross-build produced an x86-64 position-independent ELF with
 the NGP record and completion functions linked. The uploaded ELF matched
 the local SHA-256 on readback. The game was in the foreground immediately
 before and after the launch. A fresh report contained
-`lab=34 target=PPSA01547 path=control flow=33 requested_factor=2 pairs=0 reason=no-offer exit=2`.
+`lab=34 target=PPSA01547 path=control flow=33 requested_factor=2 attempts=501 pairs=0 reason=no-offer exit=2`.
 The temporary ELF and report were removed after verification. No gameplay
 scene was verified.
 
+The tested homebrew VideoOut header exposes registration and flip
+operations for the caller's buffers. It provides no interface to acquire
+the foreground game's final color images. The 501 checks only establish
+that the controller saw no OpenFrame offer during this window. A live
+test still requires a renderer that publishes finished images and
+acknowledges presentation of the generated and real frames.
+
 The [two-process host test](test_stream.c) used two consecutive pairs
-from each clip. It verified that the first lease retired only after
+from each clip. The controller found the publisher on its fourth attempt
+in both runs (timing varies). It verified that the first lease retired only after
 both simulated flips, the second pair reused the retained endpoint,
 and the offer disappeared after shutdown. It also rejected a wrong
 app ID, short or uninitialized page and duplicate publisher.

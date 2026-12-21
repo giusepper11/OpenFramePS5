@@ -24,6 +24,7 @@ typedef struct {
 int lab34_serve(int app,x2_stream *stream,unsigned *pairs);
 int lab34_target(int app);
 int lab34_request(int app,unsigned *pairs);
+int lab34_wait(int app,unsigned *pairs,unsigned *attempts);
 int lab34_session(int app,x2_provider *owner,x2_stream *stream,unsigned *pairs);
 enum { LAB34_ABSENT=2, LAB34_UNDRAINED=3, LAB34_FAILED=4, LAB34_PROTOCOL=5,
        LAB34_TIMEOUT=6, LAB34_TRANSPORT=7, LAB34_MAX_PAIRS=120 };

@@ -73,15 +73,21 @@ end:
     return rc;
 }
 
-int lab34_request(int app,unsigned *pairs)
+static int request_once(int app,unsigned *pairs,int *pending)
 {
+    *pending=0;
     char name[64];
     if (!pairs || !channel_name(name,app)) return LAB34_PROTOCOL;
     *pairs=0;
     int fd=shm_open(name,O_RDWR,0);
     if (fd<0) return errno==ENOENT?LAB34_ABSENT:LAB34_TRANSPORT;
     struct stat st;
-    if (fstat(fd,&st) || st.st_size!=PAGE_SIZE34 || (st.st_mode&077)) {
+    if (fstat(fd,&st) || (st.st_mode&077)) {
+        close(fd);
+        return LAB34_PROTOCOL;
+    }
+    if (st.st_size!=PAGE_SIZE34) {
+        *pending=st.st_size==0;
         close(fd);
         return LAB34_PROTOCOL;
     }
@@ -89,7 +95,9 @@ int lab34_request(int app,unsigned *pairs)
     close(fd);
     if (c==MAP_FAILED) return LAB34_TRANSPORT;
     int rc=LAB34_PROTOCOL;
-    if (state(c)==OFFER && c->app==(unsigned)app && c->factor==2 && c->flow==33 &&
+    unsigned current=state(c);
+    *pending=current==0;
+    if (current==OFFER && c->app==(unsigned)app && c->factor==2 && c->flow==33 &&
         transition(c,OFFER,REQUEST)) {
         rc=LAB34_TIMEOUT;
         for (unsigned i=0;i<1500 && lab34_target(app);i++) {
@@ -108,4 +116,24 @@ int lab34_request(int app,unsigned *pairs)
     }
     munmap(c,PAGE_SIZE34);
     return rc;
+}
+
+int lab34_request(int app,unsigned *pairs)
+{
+    int pending;
+    return request_once(app,pairs,&pending);
+}
+
+int lab34_wait(int app,unsigned *pairs,unsigned *attempts)
+{
+    if (!attempts || !pairs) return LAB34_PROTOCOL;
+    *pairs=0;
+    for (*attempts=1;;++*attempts) {
+        int pending;
+        int rc=request_once(app,pairs,&pending);
+        /* A publisher may still be sizing or initializing its page.
+         * Never retry after claiming a session or seeing a bad offer. */
+        if (*attempts>=501 || (!pending && rc!=LAB34_ABSENT)) return rc;
+        pause_poll();
+    }
 }

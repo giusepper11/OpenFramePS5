@@ -14,7 +14,8 @@ void test_retire(void *,uint64_t,uint64_t);
 int main(void)
 {
     test_app=(int)getpid();
-    unsigned pairs=99;
+    unsigned pairs=99,attempts=0;
+    assert(lab34_wait(test_app+1,&pairs,&attempts)==LAB34_PROTOCOL && attempts==1 && !pairs);
     assert(lab34_request(test_app+1,&pairs)==LAB34_PROTOCOL);
     assert(lab34_request(test_app,&pairs)==LAB34_ABSENT && !pairs);
     char name[64];
@@ -22,6 +23,8 @@ int main(void)
     int fd=shm_open(name,O_CREAT|O_EXCL|O_RDWR,0600);
     assert(fd>=0);
     assert(lab34_request(test_app,&pairs)==LAB34_PROTOCOL && !pairs);
+    assert(!ftruncate(fd,64));
+    assert(lab34_wait(test_app,&pairs,&attempts)==LAB34_PROTOCOL && attempts==1 && !pairs);
     assert(!ftruncate(fd,16384));
     assert(lab34_request(test_app,&pairs)==LAB34_PROTOCOL && !pairs);
     x2_stream empty={0};
@@ -36,16 +39,12 @@ int main(void)
         assert(!lab34_serve(test_app,&stream,&pairs) && pairs==2);
         return 0;
     }
-    int rc=LAB34_ABSENT;
-    for (unsigned i=0;i<500 && (rc==LAB34_ABSENT || rc==LAB34_PROTOCOL);i++) {
-        struct timespec t={0,10000000};
-        nanosleep(&t,NULL);
-        rc=lab34_request(test_app,&pairs);
-    }
+    int rc=lab34_wait(test_app,&pairs,&attempts);
+    assert(attempts>=1 && attempts<=501);
     int status;
     assert(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
     assert(!rc && pairs==2);
     assert(lab34_request(test_app,&pairs)==LAB34_ABSENT && !pairs);
-    puts("host: two-process X2 session completed, simulated flips, offer removed");
+    printf("host: two-process X2 session completed, simulated flips, offer removed, attempts=%u\n",attempts);
     return 0;
 }

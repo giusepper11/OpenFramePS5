@@ -21,7 +21,7 @@ static int report(int code,const char *message)
 int main(void)
 {
     int app=sceSystemServiceGetAppIdOfRunningBigApp();
-    unsigned pairs=0;
+    unsigned pairs=0,attempts=1;
     if (!lab34_target(app)) return report(1,"lab=34 target=unmatched pairs=0");
     int rc;
 #ifdef LAB34_LOCAL
@@ -29,7 +29,7 @@ int main(void)
     rc=lab34_connect(app,&p)==1?lab34_session(app,&p,NULL,&pairs):LAB34_ABSENT;
     const char *path="local";
 #else
-    rc=lab34_request(app,&pairs);
+    rc=lab34_wait(app,&pairs,&attempts);
     const char *path="control";
 #endif
     if (!lab34_target(app)) return report(1,"lab=34 target=changed");
@@ -37,7 +37,7 @@ int main(void)
         rc==LAB34_TRANSPORT?"transport-error":rc==LAB34_PROTOCOL?"invalid-offer":
         rc==LAB34_TIMEOUT?"timeout":rc==LAB34_UNDRAINED?"unresolved-leases":"provider-failed";
     char message[160];
-    snprintf(message,sizeof message,"lab=34 target=PPSA01547 path=%s flow=33 requested_factor=2 pairs=%u reason=%s",
-             path,pairs,reason);
+    snprintf(message,sizeof message,"lab=34 target=PPSA01547 path=%s flow=33 requested_factor=2 attempts=%u pairs=%u reason=%s",
+             path,attempts,pairs,reason);
     return report(rc,message);
 }

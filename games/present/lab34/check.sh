@@ -12,8 +12,13 @@ cc=("${CC:-cc}" -std=c99 -O2 -Wall -Wextra -Werror -DLAB_HOST -DLAB_FLOW14 -D_PO
 sources=("$here"/{channel,session,hud,test_provider}.c "$here/../ngp.c" "$radv/pass.c")
 "${cc[@]}" -DLAB34_LOCAL "$here/main.c" "${sources[@]}" \
     -l:libvulkan.so.1 -o "$out/test-provider"
+"${cc[@]}" "$here/main.c" "${sources[@]}" -l:libvulkan.so.1 -o "$out/test-control"
 "${cc[@]}" "$here/test_stream.c" "${sources[@]}" -l:libvulkan.so.1 -o "$out/test-stream"
 unset TEST_CLIP TEST_MISMATCH
+rc=0
+report=$("$out/test-control") || rc=$?
+test "$rc" = 2
+grep -F 'path=control flow=33 requested_factor=2 attempts=501 pairs=0 reason=no-offer' <<< "$report"
 rc=0
 TEST_MISMATCH=1 "$out/test-provider" || rc=$?
 test "$rc" = 1
