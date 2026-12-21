@@ -35,15 +35,28 @@ int main(int argc,char **argv)
         CHECK(lab_check((uint32_t *)((char *)out+i*BR_STRIDE),&real,0));
     }
 #ifdef LAB_RECOVERY13
+#ifdef LAB_GEN20
+    of_generation *stream=gpu_generation();
+#endif
     CHECK(bridge_finish() && bridge_phase(3,0));
     for (unsigned id=0;id<=3;id++) {
         CHECK(!gpu_source(0,id));
         if (id==1 || id==3) {
+#ifdef LAB_GEN20
+            CHECK(of_generation_source(stream,gpu_session(),id,3000)==OF_PACING_X2);
+#endif
             lab_frame mid={.kind=MID,.a=id-1,.b=id,.slot=0};
             CHECK(!gpu_render(&mid) && lab_check(out,&mid,0) && lab_distinct());
+#ifdef LAB_GEN20
+            CHECK(of_generation_midpoint(stream,id,7000,16683,16683));
+#endif
         }
         lab_frame real={.kind=REAL,.a=id,.b=id,.slot=1};
         CHECK(!gpu_render(&real));
+#ifdef LAB_GEN20
+        if (id==0 || id==2) CHECK(of_generation_seed(stream,OF_PACING_ADAPTIVE,gpu_session(),id));
+        else CHECK(of_generation_real(stream,id));
+#endif
     }
 #endif
 #ifdef LAB_INTEGRATED16
@@ -75,6 +88,9 @@ int main(int argc,char **argv)
         CHECK(lab_plan(&session,1));
         lab_frame f=session.pending;
         if (f.kind==MID) CHECK(!gpu_source(0,f.b));
+#ifdef LAB_GEN20
+        if (f.kind==MID) CHECK(of_generation_source(stream,gpu_session(),f.b,3000)==OF_PACING_X2);
+#endif
         CHECK(!gpu_render(&f));
         uint32_t *pixels=(uint32_t *)((char *)out+f.slot*BR_STRIDE);
         CHECK(lab_check(pixels,&f,0) && gpu_summary()[0]==lab_signature(pixels));
@@ -110,6 +126,11 @@ int main(int argc,char **argv)
         if (LAB_PAIRS==2) CHECK(fwrite(linear,sizeof reference,1,stdout)==1);
         else CHECK(fwrite(gpu_summary(),sizeof(uint32_t),1,stdout)==1);
         CHECK(lab_confirm(&session,f.tag));
+#ifdef LAB_GEN20
+        if (!i) CHECK(of_generation_seed(stream,OF_PACING_FIXED,gpu_session(),0));
+        else if (f.kind==MID) CHECK(of_generation_midpoint(stream,f.b,7000,16683,16683)==7500);
+        else CHECK(of_generation_real(stream,f.b));
+#endif
     }
 #if defined(LAB_FLOW14) && !defined(LAB_INTEGRATED16)
     }

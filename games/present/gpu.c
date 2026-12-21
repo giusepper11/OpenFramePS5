@@ -77,7 +77,13 @@ static struct {
 } gpu;
 
 #if defined(LAB_GPU19) && defined(LAB_NGP)
+#ifdef LAB_GEN20
+static of_generation generation;
+of_generation *gpu_generation(void) { return &generation; }
+uint64_t gpu_session(void) { return gpu.session; }
+#else
 static of_interpolation interpolation;
+#endif
 static PFN_vkGetDeviceProcAddr graph_resolver;
 
 static int graph_open(void *context)
@@ -105,8 +111,13 @@ static const of_interpolation_backend graph_backend={
     graph_open,graph_record,graph_complete,graph_reset,graph_close
 };
 
+#ifdef LAB_GEN20
+uint64_t gpu_completed(void) { return generation.graph.completed; }
+uint64_t gpu_seeded(void) { return generation.graph.seeded; }
+#else
 uint64_t gpu_completed(void) { return interpolation.completed; }
 uint64_t gpu_seeded(void) { return interpolation.seeded; }
+#endif
 #endif
 
 #if defined(LAB_DUAL7) && !defined(BR_PRODUCER)
@@ -293,7 +304,11 @@ int gpu_open(void)
     OK(radv_compile(c,&summary,&gpu.summary));
 #ifdef LAB_GPU19
     graph_resolver=GetDeviceProcAddr;
+#ifdef LAB_GEN20
+    return of_generation_open(&generation,&graph_backend,c)?0:__LINE__;
+#else
     return of_interpolation_open(&interpolation,&graph_backend,c)?0:__LINE__;
+#endif
 #else
     return ngp_open(c,GetDeviceProcAddr);
 #endif
@@ -401,7 +416,9 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (direct) {
         const struct final_surface *a=&gpu.final[(id-1)%2],*b=&gpu.final[id%2];
         CHECK(a->sequence==id-1 && b->sequence==id);
-#ifdef LAB_GPU19
+#ifdef LAB_GEN20
+        CHECK(of_generation_record(&generation,cmd,a,b,&resources[2]));
+#elif defined(LAB_GPU19)
         const of_interpolation_input x={a,a->session,a->sequence},y={b,b->session,b->sequence};
         CHECK(of_interpolation_record(&interpolation,cmd,&x,&y,&resources[2]));
 #else
@@ -507,7 +524,9 @@ int gpu_render(const lab_frame *f)
 {
 #ifdef LAB_NGP
     if (f->slot>=gpu.count || (f->kind==MID && (!f->b || f->a!=f->b-1))) {
-#ifdef LAB_GPU19
+#ifdef LAB_GEN20
+        /* Reject malformed frame metadata before touching stream state. */
+#elif defined(LAB_GPU19)
         of_interpolation_reset(&interpolation);
 #else
         ngp_reset();
@@ -522,7 +541,9 @@ int gpu_render(const lab_frame *f)
 #ifdef LAB_NGP
     if (f->kind==MID) {
         int rc=dispatch(&gpu.presenter,&gpu.pass,resources,f->b);
-#ifdef LAB_GPU19
+#ifdef LAB_GEN20
+        if (!of_generation_finish(&generation,!rc) && !rc) rc=__LINE__;
+#elif defined(LAB_GPU19)
         if (!of_interpolation_finish(&interpolation,!rc) && !rc) rc=__LINE__;
 #else
         if (!rc) rc=ngp_complete();
@@ -530,7 +551,9 @@ int gpu_render(const lab_frame *f)
 #endif
         return rc;
     }
-#ifdef LAB_GPU19
+#ifdef LAB_GEN20
+    CHECK(f->kind==REAL);
+#elif defined(LAB_GPU19)
     if (f->kind==HOLD || !f->b) CHECK(of_interpolation_reset(&interpolation));
 #else
     if (f->kind==HOLD || !f->b) ngp_reset();
@@ -550,7 +573,9 @@ void gpu_close(void)
     VkDevice device=gpu.c.device;
     if (device && gpu.DestroyDevice) {
 #ifdef LAB_NGP
-#ifdef LAB_GPU19
+#ifdef LAB_GEN20
+        of_generation_close(&generation);
+#elif defined(LAB_GPU19)
         of_interpolation_close(&interpolation);
 #else
         ngp_close();

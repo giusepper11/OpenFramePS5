@@ -20,6 +20,11 @@ uint32_t *gpu_history(unsigned index);
 #ifdef LAB_NGP
 const uint32_t *gpu_summary(void);
 #endif
+#ifdef LAB_GEN20
+#include <openframe/generation.h>
+of_generation *gpu_generation(void);
+uint64_t gpu_session(void);
+#endif
 #ifdef LAB_GPU19
 uint64_t gpu_completed(void);
 uint64_t gpu_seeded(void);

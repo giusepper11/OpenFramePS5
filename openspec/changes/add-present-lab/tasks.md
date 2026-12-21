@@ -51,3 +51,9 @@
 - [x] 8.1 Install the callback interface and document resource lifetimes.
 - [x] 8.2 Test descriptor rejection, pending work, history resets and backend failures.
 - [x] 8.3 Verify midpoint completions and history seeds on Sponza after Direct recovery.
+
+## 9. Unified frame generation
+
+- [x] 9.1 Install the combined interface and document the display confirmation order.
+- [x] 9.2 Exercise X2, Direct recovery, invalid ordering and failed GPU work in C99.
+- [x] 9.3 Cross-check submitted and displayed counts on the PS5.

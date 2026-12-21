@@ -168,3 +168,26 @@ source descriptors, recording context and output without a Vulkan dependency.
 - **WHEN** the first pair arrives or interpolation resumes after a gap, session change or backend failure
 - **THEN** the backend starts with invalidated history and seeds both endpoints
 - **AND** successful adjacent pairs reuse the previous endpoint
+
+### Requirement: Unified frame generation
+
+The C99 generation interface SHALL serialize pacing decisions, GPU completion
+and display confirmations for a seeded stream.
+
+#### Scenario: X2 display order
+
+- **WHEN** an adjacent source selects X2
+- **THEN** one recorded and successfully completed midpoint must be confirmed before the real flip
+- **AND** the final pair requires both confirmations even without a next source
+
+#### Scenario: Direct display order
+
+- **WHEN** the timing policy selects Direct
+- **THEN** the stream rejects midpoint recording and accepts the real confirmation
+- **AND** resuming X2 rebuilds history from the last real source and current input
+
+#### Scenario: Out-of-order calls and recovery
+
+- **WHEN** a source belongs to a different session or arrives before the real confirmation
+- **THEN** the stream rejects it without advancing the sequence
+- **AND** a failed GPU finish requires a new seed before another input can be accepted

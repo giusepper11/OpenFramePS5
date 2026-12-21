@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 20](surface20.md) combines pacing and interpolation in
+one C99 stream and checks GPU completion against confirmed display flips.
+
 [Surface Lab 19](surface19.md) verifies fence-confirmed GPU midpoint
 generation and history recovery through the C99 interpolation API.
 

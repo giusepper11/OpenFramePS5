@@ -191,7 +191,9 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 {
 #ifdef LAB_RECOVERY13
     int after_mid=0;
-#ifdef LAB_API18
+#ifdef LAB_GEN20
+    of_generation *stream=gpu_generation();
+#elif defined(LAB_API18)
     of_pacing profile;
     if (!of_pacing_reset(&profile,phases[phase].automatic?OF_PACING_ADAPTIVE:OF_PACING_FIXED)) return 0;
 #elif defined(LAB_INTEGRATED16)
@@ -225,7 +227,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (i && !after_mid) {
             unsigned id=m->counts[REAL]+1;
             if (!producer_wait(p,id)) return 0;
-#ifdef LAB_API18
+#ifdef LAB_GEN20
+            of_pacing_action action=of_generation_source(stream,gpu_session(),id,p->render[id]);
+            if (action==OF_PACING_INVALID) return 0;
+            m->recovery=stream->timing.recovery;
+            m->recovery.direct=action==OF_PACING_DIRECT;
+#elif defined(LAB_API18)
             of_pacing_action action=of_pacing_source(&profile,id,p->render[id]);
             if (action==OF_PACING_INVALID) return 0;
             m->recovery=profile.recovery;
@@ -318,6 +325,18 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             LOG("invalid clock tag=%u\n",f.tag);
             return 0;
         }
+#ifdef LAB_GEN20
+        unsigned offset=0;
+        if (!i) {
+            if (!of_generation_seed(stream,phases[phase].automatic?OF_PACING_ADAPTIVE:OF_PACING_FIXED,
+                                    gpu_session(),0)) return 0;
+        } else if (f.kind==MID) {
+            offset=of_generation_midpoint(stream,f.b,(unsigned)(finished-begin),
+                                          i>1?m->interval[i-2]:0,shown-m->previous);
+            if (!offset) return 0;
+            m->pacer=stream->timing.pacer;
+        } else if (!of_generation_real(stream,f.b)) return 0;
+#endif
 #ifdef LAB_SHARED5
 #ifdef LAB_RECOVERY13
         if (p->gated && f.b<phases[phase].pairs && (!i || m->recovery.direct || f.kind==MID)) {
@@ -332,7 +351,9 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #elif defined(LAB_INTEGRATED16)
             uint64_t due=shown;
             if (f.kind==MID) {
-#ifdef LAB_API18
+#ifdef LAB_GEN20
+                unsigned delay=offset;
+#elif defined(LAB_API18)
                 unsigned delay=of_pacing_midpoint(&profile,f.b,(unsigned)(finished-begin),
                                                    i>1?m->interval[i-2]:0,shown-m->previous);
                 m->pacer=profile.pacer;
@@ -460,6 +481,11 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         LOG("interpolation phase=%u completed=%llu seeded=%llu\n",phase,
             (unsigned long long)(gpu_completed()-completed),(unsigned long long)(gpu_seeded()-seeded));
 #endif
+#ifdef LAB_GEN20
+        const of_generation *stream=gpu_generation();
+        LOG("generation phase=%u confirmed=%u midpoints=%u direct=%u ready=%u\n",
+            phase,stream->confirmed,stream->midpoints,stream->direct,stream->stage==OF_GEN_READY);
+#endif
         /* The last slot stays on screen while the next phase primes history. */
         slot=(slot+s.shown)%n;
     }
@@ -468,7 +494,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_GPU19
+#ifdef LAB_GEN20
+    LOG("build=20 " LAB_NAME " LSFG 4.0 dual Vulkan generation\n");
+#elif defined(LAB_GPU19)
     LOG("build=19 " LAB_NAME " LSFG 4.0 dual Vulkan interpolation\n");
 #elif defined(LAB_API18)
     LOG("build=18 " LAB_NAME " LSFG 4.0 dual Vulkan pacing\n");
@@ -514,7 +542,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_GPU19
+#ifdef LAB_GEN20
+    LOG("surface=20 route=%d distinct_devices=%d\n",route,route==20);
+#elif defined(LAB_GPU19)
     LOG("surface=19 route=%d distinct_devices=%d\n",route,route==19);
 #elif defined(LAB_API18)
     LOG("surface=18 route=%d distinct_devices=%d\n",route,route==18);

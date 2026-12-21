@@ -234,3 +234,46 @@ record callback, submission or completion invalidates history. Use
 `of_interpolation_reset` explicitly for a cut without a sequence gap.
 Only successful completions advance the counters. Close with
 `of_interpolation_close` after retiring the last pair.
+
+## Unified frame generation
+
+Use `<openframe/generation.h>` to coordinate X2 timing, GPU work and
+display confirmation in one serialized stream. It includes the pacing
+and interpolation headers. Supply the backend described under
+[GPU interpolation](#optional-gpu-interpolation) and keep ownership
+of queues, images, fences and display slots in the adapter.
+
+Zero-initialize an `of_generation`, call `of_generation_open` with the
+backend and user context, then confirm the displayed seed through
+`of_generation_seed(&stream, OF_PACING_ADAPTIVE, session, sequence)`.
+Use a nonzero session ID. Keep the seed image for the next pair.
+Each new source must increment the sequence by one. All timings are
+in microseconds. This sketch assumes adapter-specific callbacks.
+
+```c
+of_pacing_action action = of_generation_source(&stream, session, id, render_us);
+if (action == OF_PACING_INVALID) return 0;
+if (action == OF_PACING_X2) {
+    if (!of_generation_record(&stream, commands, previous, current, output)) {
+        discard_commands(commands);
+        return 0;
+    }
+    if (!of_generation_finish(&stream, submit_and_wait(commands))) return 0;
+    if (!present_and_confirm_midpoint(id)) return 0;
+    unsigned delay = of_generation_midpoint(&stream, id, compute_us,
+                                            previous_real_interval_us, mid_interval_us);
+    if (!delay) return 0;
+    if (has_next) schedule_source(mid_flip_us + delay);
+}
+if (!present_and_confirm_real(id) || !of_generation_real(&stream, id)) return 0;
+if (has_next && action == OF_PACING_DIRECT) schedule_source(real_flip_us);
+```
+
+Confirm the final midpoint even when no further input is scheduled.
+Retain the latest real image during Direct. The next X2 pair rebuilds
+history automatically. A failed recording may be retried after discarding
+the commands. After a failed finish or interrupted presentation, retire
+all outstanding work and seed from a newly confirmed real frame. Never
+resubmit an image already queued for display. A seed resets timing and
+flip counters. Completed GPU pairs and history seeds accumulate until
+`of_generation_close`. Finish pending GPU work before closing.
