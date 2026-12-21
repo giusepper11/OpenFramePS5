@@ -40,6 +40,30 @@ signatures had the same SHA-256,
 This compares two ways of feeding the same synthetic scene. It does not
 establish full-frame equality across paths or performance in GTA VI.
 
+## PS5 Slim results
+
+One [hardware run](ps5-v31-sponza.csv) completed both 420-pair phases.
+The presenter confirmed 840 real frames and 840 distinct midpoints after
+the two seeds, with no direct fallback. Midpoint work took 7.133 ms at
+p95 in the immediate phase and 7.131 ms in the spaced phase. These
+timings include the synthetic UHD preparation. The graph allocation
+counter excludes the two fixture buffers.
+
+| Nominal source FPS | Immediate flips/s | Spaced flips/s |
+| ---: | ---: | ---: |
+| 30 at startup | 59.445 | 59.940 |
+| 25 | 49.950 | 49.950 |
+| 20 | 39.960 | 39.960 |
+| 15 | 29.970 | 29.846 |
+| 30 after each drop | 59.940 | 59.940 |
+
+As in [Lab 30](surface30.md), all six recovery windows returned to one
+refresh per flip from the first pair. At 15 FPS, spacing reduced the
+number of three-refresh intervals from 60 to one, while increasing p95
+time to the real frame from 30.537 to 47.188 ms. The run ended with
+confirmed blanking and process exit. The restored Hangar image matched
+the original SHA-256.
+
 ## Reproduction
 
 Use the [Sponza and private graph prerequisites](surface17.md#reproduction).
