@@ -1,6 +1,7 @@
 #define VK_NO_PROTOTYPES
 #include <stddef.h>
 #include "present.h"
+#include "import_slot.h"
 #include "of_present.h"
 
 static const VkDescriptorSetLayoutBinding bindings[]={
@@ -40,38 +41,6 @@ void radv_present_destroy(struct radv_present *p)
     *p=(struct radv_present){0};
 }
 
-static int import_slot(struct radv_context *c, struct radv_resource *dst, void *host,
-                       PFN_vkGetMemoryHostPointerPropertiesEXT query)
-{
-    const VkExternalMemoryHandleTypeFlagBits kind=VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
-    VkMemoryHostPointerPropertiesEXT props={.sType=VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT};
-    if (query(c->device,kind,host,&props)) return 0;
-    VkExternalMemoryBufferCreateInfo external={
-        .sType=VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,.handleTypes=kind};
-    VkBufferCreateInfo buffer={.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,.pNext=&external,
-        .size=RADV_PRESENT_STRIDE,.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
-    VkBuffer handle;
-    if (c->CreateBuffer(c->device,&buffer,NULL,&handle)) return 0;
-    ++c->live;
-    *dst=(struct radv_resource){.buffer=handle,.size=RADV_PRESENT_STRIDE,
-        .type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
-    VkMemoryRequirements req;
-    c->GetBufferMemoryRequirements(c->device,handle,&req);
-    uint32_t bits=req.memoryTypeBits & props.memoryTypeBits;
-    if (!bits || req.size>RADV_PRESENT_STRIDE || (uintptr_t)host%req.alignment) return 0;
-    VkImportMemoryHostPointerInfoEXT pointer={.sType=VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT,
-        .handleType=kind,.pHostPointer=host};
-    VkMemoryAllocateInfo alloc={.sType=VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,.pNext=&pointer,
-        .allocationSize=RADV_PRESENT_STRIDE};
-    while (!(bits & 1u)) { bits>>=1; alloc.memoryTypeIndex++; }
-    VkDeviceMemory memory;
-    if (c->AllocateMemory(c->device,&alloc,NULL,&memory)) return 0;
-    ++c->live;
-    /* Imported bytes already belong to VideoOut. Exclude from the local heap. */
-    dst->memory=memory;
-    return c->BindBufferMemory(c->device,handle,memory,0)==VK_SUCCESS;
-}
-
 int radv_present_init(struct radv_present *p, struct radv_context *c,
                       PFN_vkGetDeviceProcAddr get, void *base)
 {
@@ -85,7 +54,7 @@ int radv_present_init(struct radv_present *p, struct radv_context *c,
     if (radv_allocate(c,&p->hud,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,
                       (VkExtent3D){0},sizeof(struct radv_hud))) goto fail;
     for (unsigned i=0;i<RADV_PRESENT_SLOTS;i++)
-        if (!import_slot(c,p->buffers+i,(char *)base+i*RADV_PRESENT_STRIDE,query)) goto fail;
+        if (!radv_import_slot(c,p->buffers+i,(char *)base+i*RADV_PRESENT_STRIDE,RADV_PRESENT_STRIDE,query)) goto fail;
     if (radv_compile_sets(c,&shader,&p->pass,RADV_PRESENT_SLOTS,p->sets)) goto fail;
     return 1;
 fail:

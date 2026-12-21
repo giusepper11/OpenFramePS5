@@ -1,0 +1,127 @@
+# Present Lab
+
+## ADDED Requirements
+
+### Requirement: Synthetic VideoOut presentation
+
+The diagnostic SHALL exercise its own double, triple and quadruple buffered
+sessions with one pending flip at a time and separate real, hold and midpoint
+counts. It SHALL leave the public SDK independent of the diagnostic.
+
+#### Scenario: Automatic comparison
+
+- **WHEN** a session starts without controller input
+- **THEN** each phase seeds history with a new real endpoint
+- **AND** the direct reference presents 120 real frames followed by separate buffered and paced phases with 120 midpoint/real pairs each
+- **AND** each confirmation advances the slot modulo the registered count
+
+#### Scenario: Unexpected confirmation
+
+- **WHEN** an unrelated flip tag arrives
+- **THEN** the planner keeps the outstanding frame and refuses another submission
+- **AND** a timeout ends the run without releasing the outstanding mapping
+
+#### Scenario: Toggle during a pair
+
+- **WHEN** the requested mode changes between a midpoint or hold and its endpoint
+- **THEN** the endpoint completes the pair before the next mode takes effect
+
+### Requirement: Independent producer and GPU history
+
+The producer SHALL use absolute 30000/1001 Hz deadlines. It SHALL retain both
+source slots until the GPU has completed the last read of each endpoint.
+
+#### Scenario: Consumer stall
+
+- **WHEN** the next source deadline arrives while the required slot is held
+- **THEN** the producer waits without overwriting either frame
+- **AND** records the blocked deadline without shifting the clock origin
+
+#### Scenario: GPU blend
+
+- **WHEN** X2 presents a midpoint
+- **THEN** compute averages each pair of BGRA channels with integer floor rounding
+- **AND** the presenter waits for its fence and checks marker and bar samples before flipping
+
+#### Scenario: Fence timeout
+
+- **WHEN** a submitted dispatch cannot be confirmed
+- **THEN** the session stops without explicitly freeing potentially active mappings
+
+### Requirement: Color-only GPU producers
+
+Both GPU scenes SHALL supply the same final tiled BGRA8 color contract.
+The presentation pass SHALL take only two color inputs and an output slot.
+
+#### Scenario: Reference and paced presentation
+
+- **WHEN** each scene runs at 30000/1001 Hz
+- **THEN** direct mode submits every endpoint without waiting for the next one
+- **AND** buffered X2 waits for B before presenting the initial A
+- **AND** paced X2 starts with a fixed seed delay and waits for B before computing MID
+- **AND** each phase reports age from source fence completion to real flip confirmation
+
+#### Scenario: Phase transition
+
+- **WHEN** a phase ends with a slot still on display
+- **THEN** the next phase starts on its successor with fresh history and distinct tags
+
+### Requirement: Final-color viewer integration
+
+The optional Hangar RT and Sponza builds SHALL feed only the completed SDR
+color attachment to the Present Lab. Depth, motion, masks and camera state
+SHALL remain outside the presentation shader.
+
+#### Scenario: Viewer endpoint and midpoint
+
+- **WHEN** the scene render pass ends
+- **THEN** the renderer copies its final BGRA8 attachment to the leased history buffer
+- **AND** the shared presenter waits for completion and converts the linear pixel order to tiled output
+- **AND** grid checks precede the diagnostic HUD and flip
+
+#### Scenario: Mismatched output
+
+- **WHEN** a sampled output channel differs from the expected copy, integer average or generated sample
+- **THEN** presentation stops before submitting that output
+
+### Requirement: Private NGP replay
+
+An opt-in viewer build SHALL verify the pinned NGP1 graph and matching shader
+inventory at build time and SHALL use the same Vulkan executor in both viewers.
+
+#### Scenario: Consecutive pairs
+
+- **WHEN** X2 consumes a new pair of final colors
+- **THEN** the executor seeds missing history, alternates states once per new real frame and dispatches ADDED at phase 0.5
+- **AND** the presenter copies the generated midpoint into the display slot
+
+#### Scenario: Discontinuity
+
+- **WHEN** history is invalidated or the pair is discontinuous
+- **THEN** the next pair clears the graph and processes both endpoints before generating a midpoint
+
+#### Scenario: Unknown inputs
+
+- **WHEN** the pack, shader order or module inventory fails verification
+- **THEN** the private build fails before embedding the graph
+
+### Requirement: Portable Flow 33 scheduling
+
+Hangar RT and Sponza SHALL use the same renderer-independent timing and
+recovery policy in the integrated Flow 33 experiment.
+
+#### Scenario: Invalid sequence
+
+- **WHEN** an input skips a sequence number or arrives before its required midpoint callback, or a midpoint is duplicated
+- **THEN** the policy rejects the call without advancing its state
+
+#### Scenario: Sustained producer delays
+
+- **WHEN** two consecutive producer durations reach or exceed 24 ms in automatic mode
+- **THEN** the policy selects Direct and skips midpoint scheduling
+- **AND** after twelve consecutive durations at or below 18 ms it resumes X2 with fresh timing history
+
+#### Scenario: Isolated producer delays
+
+- **WHEN** every fourth input takes 26 ms and the others take less than 18 ms
+- **THEN** the automatic policy remains in X2 on both renderers

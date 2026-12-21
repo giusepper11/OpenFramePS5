@@ -1,0 +1,24 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "tile.glsl"
+layout(local_size_x=1) in;
+layout(std430,binding=0) readonly buffer Older { uint a[]; };
+layout(std430,binding=1) readonly buffer Newer { uint b[]; };
+layout(std430,binding=2) readonly buffer Scanout { uint pixels[]; };
+layout(std430,binding=3) writeonly buffer Summary { uint signature; uint differences; uint bad; };
+void main()
+{
+    uint value=2166136261u, flags=0, alpha=0;
+    for (uint y=90;y<1080;y+=180) for (uint x=120;x<1920;x+=240) {
+        uint i=y*1920+x, p=pixels[tile(x,y)], u=a[i], v=b[i];
+        uint avg=(u&v)+(((u^v)&0xfefefefeu)>>1);
+        value=(value^p)*16777619u;
+        if (((p^avg)&0xffffffu)!=0) flags|=1;
+        if (((p^u)&0xffffffu)!=0) flags|=2;
+        if (((p^v)&0xffffffu)!=0) flags|=4;
+        alpha|=p^0xff000000u;
+    }
+    signature=value;
+    differences=flags;
+    bad=alpha>>24;
+}

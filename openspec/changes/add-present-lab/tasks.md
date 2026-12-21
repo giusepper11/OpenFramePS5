@@ -1,0 +1,41 @@
+## 1. Presentation
+
+- [x] 1.1 Test the synthetic sequence, tile addresses and pending flip guard.
+- [x] 1.2 Package the PS5 title and verify the extracted image.
+- [x] 1.3 Measure automatic phases on PS5 and document limits.
+- [ ] 1.4 Confirm visible frame order and manual transitions with external capture.
+
+## 2. Independent producer
+
+- [x] 2.1 Run the source clock on a worker with two leased Vulkan buffers.
+- [x] 2.2 Dispatch and fence a pixel blend into imported VideoOut slots.
+- [x] 2.3 Exercise delayed consumption, full output comparisons and worker cancellation on host Vulkan.
+- [x] 2.4 Record source and presentation timing for all six automatic phases on PS5.
+
+## 3. GPU scene comparison
+
+- [x] 3.1 Add two independent GPU scene shaders and a shared color-only presenter.
+- [x] 3.2 Compare direct output, buffered X2 and paced X2 with fresh history.
+- [x] 3.3 Verify both producers against a scalar blend on host Vulkan.
+- [x] 3.4 Record all 18 phases and compare paced and buffered age percentiles on PS5.
+
+## 4. Viewer integration
+
+- [x] 4.1 Borrow the renderer device and export only final BGRA8 color.
+- [x] 4.2 Build separate Hangar RT and Sponza viewer lab images.
+- [x] 4.3 Compare all visible pixels against scalar results in both host viewers.
+- [x] 4.4 Verify the log parser rejects partial runs, frozen frames and incorrect counts.
+- [x] 4.5 Collect both automatic PS5 runs and check process exits.
+
+## 5. Optional LSFG 4.0 viewer graph
+
+- [x] 5.1 Verify the private graph, binding order and SPIR-V inventory.
+- [x] 5.2 Replay both states in Vulkan with final color only.
+- [x] 5.3 Check consecutive pairs, reset signatures and original host paths.
+- [x] 5.4 Validate build 5 telemetry and record both PS5 runs.
+
+## 6. Portable Flow 33 policy
+
+- [x] 6.1 Share timing and recovery decisions between Hangar RT and Sponza.
+- [x] 6.2 Test sequencing, synthetic delays and recovery on the host.
+- [x] 6.3 Validate Sponza telemetry and compare fixed and adaptive PS5 runs.

@@ -1,0 +1,293 @@
+"""Validate one Lab 9–17 console run and write a phase table to stdout."""
+import csv
+import math
+import re
+import sys
+
+
+PLAN = [(2, 120, 0), (0, 300, 0), (2, 300, 0), (2, 300, 0), (0, 300, 0),
+        (2, 300, 4), (2, 300, 2), (0, 300, 1), (2, 300, 1), (2, 5400, 0)]
+
+
+PLAN10 = [
+    (2, 120, 0, 3, 7500),
+    (0, 240, 0, 3, 7500),
+    (2, 240, 0, 3, 7500),
+    (2, 240, 0, 3, 8500),
+    (2, 240, 0, 3, 9500),
+    (2, 240, 0, 3, 11000),
+    (2, 240, 0, 1, 7500),
+    (2, 240, 0, 1, 14000),
+    (2, 240, 4, 3, 7500),
+    (2, 240, 4, 1, 7500),
+    (2, 240, 1, 1, 7500),
+    (2, 240, 1, 1, 0),
+    (2, 1800, 0, 1, 14000),
+]
+
+
+PLAN11 = [
+    (2, 120, 0, 3, 7500),
+    (2, 480, 0, 3, 7500),
+    (2, 480, 0, 3, 0),
+    (2, 240, 0, 1, 14000),
+    (2, 240, 0, 1, 0),
+    (2, 480, 0, 4, 7500),
+    (2, 480, 0, 4, 0),
+    (2, 240, 4, 3, 7500),
+    (2, 240, 4, 3, 0),
+    (2, 1800, 0, 3, 0),
+]
+
+
+PLAN12 = [
+    (2, 120, 0, 3, 7500, 0),
+    (2, 480, 0, 3, 7500, 0),
+    (2, 480, 0, 3, 0, 0),
+    (2, 480, 0, 3, 0, 1),
+    (2, 240, 0, 1, 14000, 0),
+    (2, 240, 0, 1, 0, 0),
+    (2, 240, 0, 1, 0, 1),
+    (2, 480, 0, 4, 7500, 0),
+    (2, 480, 0, 4, 0, 0),
+    (2, 480, 0, 4, 0, 1),
+    (2, 240, 4, 3, 7500, 0),
+    (2, 240, 4, 3, 0, 0),
+    (2, 240, 4, 3, 0, 1),
+    (2, 1800, 0, 3, 0, 1),
+]
+PLAN13 = [
+    (2, 120, 0, 3, 7500, 0),
+    (2, 300, 0, 3, 7500, 0),
+    (2, 300, 0, 3, 7500, 1),
+    (2, 300, 4, 3, 7500, 0),
+    (2, 300, 4, 3, 7500, 1),
+    (2, 600, 300, 3, 7500, 0),
+    (2, 600, 300, 3, 7500, 1),
+    (2, 1200, 300, 3, 7500, 1),
+]
+PLAN14 = [
+    (2, pairs, repeat, 3, delay, flow)
+    for flow in (50, 33, 25)
+    for pairs, repeat, delay in ((60, 0, 7500), (240, 0, 7500), (240, 0, 10500),
+                                 (240, 4, 7500), (300, 300, 7500))
+] + [(2, 900, 0, 3, 10500, 25), (2, 240, 0, 3, 7500, 50)]
+PLAN15 = [(2, 120, 0, 3, 7500, step, flow) for flow in (50, 33, 25) for step in (2, 8)]
+PLAN16 = [
+    (2, pairs, repeat, 3, 0 if auto else 7500, auto, auto, 33)
+    for pairs, repeat, auto in (
+        (120, 0, 0), (300, 0, 0), (300, 0, 1), (300, 4, 0), (300, 4, 1),
+        (600, 300, 0), (600, 300, 1), (900, 0, 1), (5400, 300, 1))
+]
+PLANS = {9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
+         15: PLAN15, 16: PLAN16, 17: PLAN16[:-1]}
+KINDS = {9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
+         14: "flow", 15: "quality", 16: "integrated", 17: "portable"}
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def analyze(lines, lab10=False, *, lab11=False, version=None):
+    messages = iter(line.split("[PresentLab] ", 1)[1].strip() for line in lines
+                    if "[PresentLab] " in line and "automatic only, pad unavailable" not in line)
+
+    def take(prefix):
+        line = next(messages, "")
+        require(line.startswith(prefix), f"expected {prefix}, got {line!r}")
+        return line[len(prefix):]
+
+    def fields(prefix, names):
+        values = {}
+        for entry in take(prefix + " ").split():
+            key, _, value = entry.partition("=")
+            require(key not in values, f"duplicate {key}")
+            if key.endswith("_sig"):
+                require(re.fullmatch("[0-9a-f]{8}", value), "invalid signature")
+                values[key] = value
+            else:
+                require(value.isdecimal(), f"invalid {key}")
+                values[key] = int(value)
+        require(set(values) == set(names.split()), f"invalid {prefix} fields")
+        return values
+
+    if version is None:
+        version = 11 if lab11 else 10 if lab10 else 9
+    kind = KINDS[version]
+    build = take(f"build={version} ")
+    scene = build.split(" LSFG ", 1)[0]
+    require(scene == "HANGAR RT" or (version == 17 and scene == "SPONZA"), "unknown viewer")
+    require(build == f"{scene} LSFG 4.0 dual Vulkan {kind}", "build mismatch")
+    take(f"surface={version} route={version} distinct_devices=1")
+    take(f"route={version} input=import import_error_line=0")
+    take("opening buffers=3 stride=10485760")
+    renderer = "renderer" if version == 17 else "hangar"
+    mem = fields("memory", f"{renderer} peak graph probe shared output")
+    require(mem["peak"] >= mem[renderer] > 0 and mem["graph"] and mem["probe"]
+            and mem["shared"] == 20 << 20 and mem["output"] == 30 << 20, "invalid memory")
+    rows = []
+    flips = 0
+    plan = PLANS[version]
+    sizes = {33 if version >= 16 else 50: mem["graph"]}
+    real_grids, mid_grids = {}, {}
+    for index, (mode, pairs, repeat, *settings) in enumerate(plan):
+        start = fields("begin", "phase mode pairs repeat")
+        if version == 17:
+            start["scene"] = scene
+            if scene == "SPONZA":
+                settings[0] = 0
+        if version >= 14:
+            profile = fields("profile", "phase flow bytes")
+            flow = settings.pop()
+            require(profile["phase"] == index and profile["flow"] == flow, "flow plan mismatch")
+            require(0 < profile["bytes"] == sizes.setdefault(flow, profile["bytes"]), "graph size drift")
+            start.update(profile)
+        if version == 15:
+            quality = fields("quality", "phase step frames samples error blend large squared ref_sig")
+            detail = fields("detail", "phase edges gradient loss moving echo")
+            reflection = fields("reflection", "phase reflected reflection temporal variation")
+            require(all(part["phase"] == index for part in (quality, detail, reflection)),
+                    "quality phase order")
+            start.update({**quality, **detail, **reflection})
+            n = start["samples"]
+            require(start["step"] == settings.pop() and start["frames"] == pairs
+                    and n == 8040*pairs, "quality plan mismatch")
+            require(0 < start["error"] <= 765*n and 0 < start["blend"] <= 765*n
+                    and start["error"] <= start["squared"] <= 255*start["error"]
+                    and start["large"]*96 <= start["error"] and start["large"] <= n,
+                    "invalid RGB totals")
+            require(start["loss"] <= start["edges"] <= n and start["echo"] <= start["moving"] <= n
+                    and 0 < start["temporal"] <= start["reflected"] <= n
+                    and start["reflection"] <= start["error"] and start["edges"] and start["moving"]
+                    and start["gradient"] <= 510*start["edges"]
+                    and start["variation"] <= 510*start["temporal"], "invalid quality masks")
+            if index >= 2:
+                require(all(start[k] == rows[index%2][k] for k in
+                            ("ref_sig", "blend", "edges", "moving", "reflected", "temporal")),
+                        "reference mismatch")
+            for key, value in {
+                "mae": start["error"]/(3*n), "blend_mae": start["blend"]/(3*n),
+                "psnr_db": 10*math.log10(255**2*3*n/start["squared"]),
+                "large_pct": 100*start["large"]/n,
+                "gradient_mae": start["gradient"]/start["edges"],
+                "loss_pct": 100*start["loss"]/start["edges"],
+                "echo_pct": 100*start["echo"]/start["moving"],
+                "reflection_mae": start["reflection"]/(3*start["reflected"]),
+                "variation_mae": start["variation"]/start["temporal"],
+            }.items():
+                start[key] = f"{value:.4f}"
+        if version == 16:
+            start["checkpoints"] = 0
+            if pairs == 5400:
+                for source in range(900, pairs+1, 900):
+                    sample = fields("sample", "phase id entries returns hangar graph")
+                    require(sample["phase"] == index and sample["id"] == source,
+                            "checkpoint order")
+                    require(sample["entries"] == sample["returns"] == source//300,
+                            "incomplete checkpoint recovery")
+                    require(all(sample[k] == mem[k] for k in ("hangar", "graph")),
+                            "checkpoint allocation drift")
+                    start["checkpoints"] += 1
+        if version in (13, 16, 17):
+            rec = fields("recovery", "phase auto direct entries returns enter resume real_late")
+            require(rec["phase"] == index and rec["auto"] == settings.pop(), "recovery plan")
+            require(rec["real_late"] <= pairs and rec["entries"] == rec["returns"]
+                    and rec["entries"] <= rec["direct"] < pairs, "incomplete recovery")
+            if rec["auto"] and repeat == 300:
+                require(rec["entries"] == pairs//300 and 61 <= rec["enter"] <= 180
+                        and 181 <= rec["resume"] <= 300
+                        and rec["direct"] >= rec["resume"]-rec["enter"], "missing load cycle")
+            else:
+                require(not any(rec[k] for k in ("direct", "entries", "enter", "resume")),
+                        "unexpected mode change")
+            start.update(rec)
+        if version in (11, 12, 16, 17):
+            pacer = fields("pacer", "phase samples low median high changes")
+            require(pacer["phase"] == index and pacer["samples"] == pairs-1-start.get("direct", 0)
+                    and 7000 <= pacer["low"] <= pacer["median"] <= pacer["high"] <= 16000
+                    and pacer["changes"] < pacer["samples"]
+                    and bool(pacer["changes"]) == (pacer["low"] != pacer["high"]), "invalid pacer")
+            if settings[1]:
+                require(pacer["low"] == pacer["high"] == settings[1], "fixed delay changed")
+            else:
+                require(pacer["low"] <= 7500, "invalid initial delay")
+            start.update(pacer)
+        if version in (12, 16, 17):
+            guard = fields("guard", "phase enabled misses maximum margin")
+            require(guard["phase"] == index and guard["enabled"] == settings.pop(),
+                    "guard plan mismatch")
+            require(guard["margin"] <= guard["maximum"] <= 1500
+                    and guard["maximum"] % 125 == guard["margin"] % 125 == 0
+                    and guard["misses"] <= (pacer["samples"]-1)*guard["enabled"]
+                    and guard["maximum"] <= 500*guard["misses"]
+                    and (not guard["misses"] or guard["maximum"] >= 500), "invalid margin")
+            start.update(guard)
+        if version >= 10:
+            timing = fields("latency", "phase lighting delay real50 real95 real99 first95")
+            require(timing["phase"] == index and [timing["lighting"], timing["delay"]] == settings,
+                    "latency plan mismatch")
+            require(0 < timing["real50"] <= timing["real95"] <= timing["real99"]
+                    and 0 < timing["first95"] <= timing["real95"]
+                    and (mode or timing["first95"] == timing["real95"]), "invalid latency")
+            start.update(timing)
+        result = fields("result", "phase mode real mid hold us late dt95 dt99 max fallback")
+        work = fields("work", "phase render50 render95 over mid95 age95 blocked changed distinct real_sig mid_sig")
+        end = fields("resident", f"phase {renderer} graph")
+        require(all(part["phase"] == index for part in (start, result, work, end)), "phase order")
+        require(start["mode"] == result["mode"] == mode and start["pairs"] == pairs
+                and start["repeat"] == repeat, "workload mismatch")
+        mid = pairs-start.get("direct", 0) if mode else 0
+        count = mid + pairs
+        require(result["real"] == pairs and result["mid"] == mid and not result["hold"]
+                and result["us"] and not result["fallback"], "invalid presentation")
+        require(0 < result["dt95"] <= result["dt99"] <= result["max"]
+                and result["late"] <= count and 0 < work["render50"] <= work["render95"]
+                and work["over"] <= pairs, "invalid timing")
+        require(0 < work["changed"] <= pairs and work["distinct"] <= mid
+                and bool(work["mid95"]) == bool(mid) and bool(work["distinct"]) == bool(mid),
+                "invalid grid or midpoint counts")
+        if version >= 10:
+            require(work["changed"] == pairs and work["distinct"] == mid,
+                    "incomplete grid changes")
+            require(0 < work["age95"] <= start["real95"]
+                    and work["render95"] <= start["first95"], "inconsistent frame timing")
+            require(end[renderer] == mem[renderer] and end["graph"] == start.get("bytes", mem["graph"]),
+                    "allocation drift")
+        if version == 14:
+            require(real_grids.setdefault(pairs, work["real_sig"]) == work["real_sig"],
+                    "source grid changed")
+            require(mid_grids.setdefault((pairs, flow), work["mid_sig"]) == work["mid_sig"],
+                    "midpoint replay changed")
+        if version in (12, 16, 17):
+            require(start["misses"] <= result["late"], "excess guard events")
+        if ((version in (13, 16, 17) and index in (2, 4, 6))
+                or (version == 11 and index in (2, 4, 6, 8))
+                or (version == 12 and 1 < index <= 12 and index % 3 != 1)):
+            require(all(work[k] == rows[-1][k] for k in ("real_sig", "mid_sig")),
+                    "fixed and adaptive final grids differ")
+        flips += count + 1
+        rows.append({**start, **result, **work, **end,
+                     "fps": f'{count * 1e6 / result["us"]:.3f}',
+                     "source_fps": f'{pairs * 1e6 / result["us"]:.3f}'})
+    handoff = re.fullmatch(r"(\d+)/(\d+)/(\d+)/0 retired=(\d+) blank=confirmed",
+                           take("handoff buffers=3 slots="))
+    require(handoff and sum(map(int, handoff.groups()[:3])) == flips
+            and int(handoff[4]) == flips - 1, "incomplete handoff")
+    take("COMPLETE requesting shell exit")
+    require(next(messages, None) is None, "extra run")
+    return mem, rows
+
+
+if __name__ == "__main__":
+    try:
+        require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in PLANS],
+                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17]")
+        memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)
+    except ValueError as error:
+        sys.exit(str(error))
+    print("Initial allocation bytes", memory, file=sys.stderr)
+    writer = csv.DictWriter(sys.stdout, fieldnames=phases[0], lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(phases)

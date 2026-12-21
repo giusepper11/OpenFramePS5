@@ -29,6 +29,12 @@ typedef struct {
 #endif
 struct of_fsr_radv_device;
 int sp_device(sp_renderer *, struct of_fsr_radv_device *);
+#ifdef LAB_VIEWER
+/* Record a tightly packed copy of attachment zero. Submit and retire this
+ * command buffer before another draw, resize or renderer destruction. */
+VkCommandBuffer sp_record_final(sp_renderer *,const float vp[16],VkBuffer dst,
+                                VkDeviceSize bytes,const char **error);
+#endif
 
 /* One synchronous renderer. Input data can be released after creation.
  * Pass a writable error pointer. Pixel data lasts until the next call. */

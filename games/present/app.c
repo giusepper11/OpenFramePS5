@@ -1,0 +1,563 @@
+/* Independent synthetic producer and synchronous GPU presenter. */
+#include "producer.h"
+#ifdef LAB_BRIDGE
+#include "bridge.h"
+#endif
+#include "gpu.h"
+#include "handoff.h"
+#ifndef LAB_TEST_PLATFORM
+#include <ps5platform/kernel.h>
+#include <ps5platform/klog.h>
+#include <ps5platform/libc.h>
+#include <ps5platform/videoout.h>
+#endif
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/types.h>
+
+extern int sceSystemServiceLoadExec(const char *, const char *const []);
+extern int sceKernelUsleep(unsigned);
+extern uint64_t sceKernelGetProcessTime(void);
+extern int sceUserServiceInitialize(const void *);
+extern int sceUserServiceGetInitialUser(int *);
+extern int scePadInit(void);
+extern int scePadOpen(int,int,int,const void *);
+extern int scePadReadState(int,void *);
+extern int scePadClose(int);
+
+#ifndef LAB_TEST_PLATFORM
+int __wrap_mkstemp(char *path) { return ps5_mkstemps(path,0); }
+ssize_t __wrap_readlink(const char *path, char *buffer, size_t size)
+{
+    (void)path; (void)buffer; (void)size;
+    errno = ENOSYS;
+    return -1;
+}
+
+#endif
+
+#define LOG(...) do { char line[256]; snprintf(line,sizeof line,"[PresentLab] " __VA_ARGS__); \
+    sceKernelDebugOutText(0,line); } while (0)
+
+enum { ALIGN=2097152, STRIDE=((LAB_WORDS*4+ALIGN-1)/ALIGN)*ALIGN, BLANK=0x7fffffff };
+typedef struct {
+    int video, allocated, mapped, registered;
+    int64_t physical;
+    void *base;
+    unsigned bytes, pending;
+    handoff ownership;
+    unsigned confirmed[4], retired;
+} display;
+
+static int checked(const char *name,int rc)
+{
+    if (rc) LOG("%s rc=%x\n",name,(unsigned)rc);
+    return rc==0;
+}
+
+static int open_display(display *d,unsigned count)
+{
+    if (!handoff_init(&d->ownership,count)) return 0;
+    d->bytes=STRIDE*count;
+    d->video=sceVideoOutOpen(PS5_VIDEO_OUT_USER_SYSTEM,0,0,NULL);
+    if (d->video<0) return checked("open",d->video);
+    if (!checked("allocate",sceKernelAllocateDirectMemory(0,sceKernelGetDirectMemorySize(),
+            d->bytes,ALIGN,3,&d->physical))) return 0;
+    d->allocated=1;
+    if (!checked("map",sceKernelMapDirectMemory(&d->base,d->bytes,0x33,0,d->physical,ALIGN))) return 0;
+    d->mapped=1;
+    struct ps5_video_out_buffer buffers[4]={0};
+    for (unsigned i=0;i<count;i++) buffers[i].data=(char *)d->base+i*STRIDE;
+    uint64_t attr[10]={0};
+    if (!checked("rate",sceVideoOutSetFlipRate(d->video,0))) return 0;
+    sceVideoOutSetBufferAttribute2(attr,PS5_VIDEO_OUT_PIXEL_FORMAT_B8G8R8A8_SDR,
+        PS5_VIDEO_OUT_TILING_64KB_R_X,LAB_W,LAB_H,0,0,0);
+    d->registered=checked("register",sceVideoOutRegisterBuffers2(d->video,0,0,buffers,count,attr,0,NULL));
+    return d->registered;
+}
+
+static int flip(display *d,int slot,unsigned tag,uint64_t *shown,unsigned *fallback)
+{
+    if (d->pending || !checked("submit",sceVideoOutSubmitFlip(d->video,slot,PS5_VIDEO_OUT_FLIP_VSYNC,tag)))
+        return 0;
+    d->pending=tag;
+    uint64_t status[16]={0};
+    for (unsigned i=0;i<2000;i++) {
+        if (!sceVideoOutGetFlipStatus(d->video,status) && status[3]==tag) {
+            uint64_t now=sceKernelGetProcessTime();
+            if (shown) {
+                if (status[1] && status[1]<=now && now-status[1]<50000) *shown=status[1];
+                else { *shown=now; ++*fallback; }
+            }
+            d->pending=0;
+            return 1;
+        }
+        sceKernelUsleep(500);
+    }
+    LOG("timeout expected=%u last=%llu\n",tag,(unsigned long long)status[3]);
+    return 0;
+}
+
+static int close_display(display *d)
+{
+    /* Never release a mapping while the display might still reference it. */
+    if (d->pending) return 0;
+    if (d->registered && (!flip(d,-1,BLANK,NULL,NULL) ||
+        !checked("unregister",sceVideoOutUnregisterBuffers(d->video,0)))) return 0;
+    if (d->video>=0 && !checked("close",sceVideoOutClose(d->video))) return 0;
+    if (d->mapped && !checked("unmap",sceKernelMunmap(d->base,d->bytes))) return 0;
+    return !d->allocated || checked("release",sceKernelReleaseDirectMemory(d->physical,d->bytes));
+}
+
+#ifdef LAB_ADAPTIVE11
+#include "adaptive.h"
+#endif
+#ifdef LAB_RECOVERY13
+#include "recovery.h"
+#endif
+#ifdef LAB_INTEGRATED16
+#include "profile.h"
+#endif
+typedef struct {
+    uint32_t interval[LAB_SAMPLES], wait[LAB_SAMPLES], compute[LAB_SAMPLES];
+#ifdef LAB_QUALITY15
+    lab_quality quality;
+#endif
+#ifdef LAB_RECOVERY13
+    lab_recovery recovery;
+    uint64_t last_real;
+    unsigned real_late,direct_count;
+#endif
+#ifdef LAB_ADAPTIVE11
+    lab_pacer pacer;
+    uint32_t delays[LAB_PAIRS];
+#endif
+    uint32_t source[LAB_PAIRS], age[LAB_PAIRS];
+    unsigned counts[3], late, fallback, signature, changed;
+#ifdef LAB_NGP
+    unsigned distinct,mid_signature;
+    uint32_t mid_time[LAB_PAIRS];
+#endif
+    uint64_t start, previous;
+} metrics;
+
+#ifdef LAB_BENCH9
+#include "lab9.inc"
+#else
+static void summary(metrics *m,const lab_session *s,unsigned n,producer *p)
+{
+#ifdef LAB_VIEWER
+    LOG("n=%u scene=%u mode=%u changed=%u last=%08x\n",s->buffers,s->scene,s->mode,m->changed,m->signature);
+#endif
+#ifdef LAB_NGP
+    LOG("n=%u scene=%u mode=%u distinct=%u mid95=%u mid_sig=%08x\n",
+        s->buffers,s->scene,s->mode,m->distinct,lab_percentile(m->mid_time,m->counts[MID],95),m->mid_signature);
+#endif
+    unsigned p95=lab_percentile(m->interval,n,95);
+    unsigned p99=lab_percentile(m->interval,n,99);
+    LOG("n=%u scene=%u mode=%u real=%u mid=%u hold=%u elapsed_us=%llu dt95=%u dt99=%u late=%u compute95=%u submit95=%u fallback=%u\n",
+        s->buffers,s->scene,s->mode,m->counts[REAL],m->counts[MID],m->counts[HOLD],
+        (unsigned long long)(m->previous-m->start),p95,p99,m->late,
+        lab_percentile(m->compute,n,95),lab_percentile(m->wait,n,95),m->fallback);
+    for (unsigned i=0;i<LAB_PAIRS;i++)
+        m->source[i]=(uint32_t)(p->produced[i+1]-p->produced[i]);
+#ifdef LAB_SHARED5
+    if (p->gated) {
+        static uint32_t total[LAB_PAIRS];
+        for (unsigned i=0;i<LAB_PAIRS;i++) total[i]=m->age[i]+p->render[i+1];
+#ifdef LAB_RENDERER8
+        LOG("surface=8 request_to_real50=%u request_to_real95=%u\n",
+#elif defined(LAB_GPU7)
+        LOG("surface=7 request_to_real50=%u request_to_real95=%u\n",
+#else
+        LOG("surface=5 request_to_real50=%u request_to_real95=%u\n",
+#endif
+            lab_percentile(total,n/2,50),lab_percentile(total,n/2,95));
+    }
+#endif
+    unsigned age50=lab_percentile(m->age,LAB_PAIRS,50);
+    unsigned age95=lab_percentile(m->age,LAB_PAIRS,95);
+    LOG("n=%u scene=%u mode=%u source_us=%llu source_dt95=%u render95=%u age50=%u age95=%u blocked=%u producer_late=%u\n",
+        s->buffers,s->scene,s->mode,(unsigned long long)(p->produced[LAB_PAIRS]-p->produced[0]),
+        lab_percentile(m->source,LAB_PAIRS,95),lab_percentile(p->render+1,LAB_PAIRS,95),
+        age50,age95,p->blocked,p->late);
+}
+
+#endif
+static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metrics *m)
+{
+#ifdef LAB_RECOVERY13
+    int after_mid=0;
+#ifdef LAB_INTEGRATED16
+    lab_profile profile={.automatic=phases[phase].automatic,.recovery=&m->recovery,.pacer=&m->pacer};
+#endif
+#else
+    unsigned enabled=s->mode!=DIRECT;
+#endif
+    unsigned n=s->mode==DIRECT?LAB_PAIRS:LAB_SAMPLES;
+#ifdef LAB_BENCH9
+    n=phases[phase].pairs*(s->mode==DIRECT?1:2);
+#endif
+    if (!producer_wait(p,0)) return 0;
+    if (s->mode==BUFFERED && !producer_wait(p,1)) return 0;
+    /* Give B one refresh plus 3 ms of slack before its midpoint is due. */
+#ifdef LAB_SHARED5
+    if (!p->gated)
+#endif
+    if (s->mode==PACED) sceKernelUsleep(19683);
+    for (unsigned i=0;i<=n;i++) {
+        uint64_t report[64]={0};
+        if (pad>=0 && !scePadReadState(pad,report) && (report[0]>>32)) {
+            unsigned buttons=(unsigned)report[0];
+            if (buttons&0x2000) return -1;
+#ifndef LAB_BENCH9
+            if (s->mode!=DIRECT && (buttons & ~*held & 0x1000)) enabled^=1;
+#endif
+            *held=buttons;
+        }
+#ifdef LAB_RECOVERY13
+        if (i && !after_mid) {
+            unsigned id=m->counts[REAL]+1;
+            if (!producer_wait(p,id)) return 0;
+#ifdef LAB_INTEGRATED16
+            if (!lab_profile_source(&profile,id,p->render[id])) return 0;
+            if (phases[phase].pairs==5400 && id%900==0)
+                LOG("sample phase=%u id=%u entries=%u returns=%u hangar=%llu graph=%llu\n",
+                    phase,id,m->recovery.entries,m->recovery.returns,
+                    (unsigned long long)viewer_bytes(0),(unsigned long long)graph_bytes());
+#else
+            if (phases[phase].automatic) lab_update_recovery(&m->recovery,id,p->render[id]);
+#endif
+        }
+        if (!lab_recovery_plan(s,m->counts[REAL],m->recovery.direct,after_mid)) return 0;
+#else
+        if (!lab_plan(s,enabled)) return 0;
+#endif
+        lab_frame f=s->pending;
+        if (!producer_wait(p,f.a) || !producer_wait(p,f.b)) {
+            LOG("history timeout tag=%u\n",f.tag);
+            return 0;
+        }
+        uint64_t begin=sceKernelGetProcessTime();
+        if (!handoff_begin(&d->ownership,f.slot)) return 0;
+        int error=gpu_render(&f);
+        if (error) {
+            LOG("GPU render line=%d tag=%u\n",error,f.tag);
+            return error<0?-2:0;
+        }
+        if (!handoff_gpu_complete(&d->ownership,f.slot)) return 0;
+        uint64_t finished=sceKernelGetProcessTime();
+        uint32_t *out=(uint32_t *)((char *)d->base+f.slot*STRIDE);
+        if (!lab_check(out,&f,s->scene)) {
+            LOG("GPU pixel mismatch tag=%u\n",f.tag);
+            return 0;
+        }
+#ifdef LAB_NGP
+        if (f.kind==MID) {
+            m->mid_time[m->counts[MID]]=(uint32_t)(finished-begin);
+            m->mid_signature=lab_signature(out);
+#ifdef LAB_QUALITY15
+            if (!quality_score(&m->quality,f.b,out,m->mid_signature)) {
+                LOG("quality readback mismatch tag=%u\n",f.tag);
+                return 0;
+            }
+#endif
+            m->distinct+=lab_distinct();
+        }
+#endif
+#ifdef LAB_VIEWER
+        if (f.kind==REAL) {
+            unsigned sig=lab_signature(out);
+            if (i && sig!=m->signature) ++m->changed;
+            m->signature=sig;
+        }
+#endif
+#ifdef LAB_RECOVERY13
+        /* Retain B for the next pair, including the last Direct input. */
+        if (i && !after_mid) producer_release(p,f.b-1);
+#else
+        if (s->mode==DIRECT || f.kind!=REAL) producer_release(p,f.a);
+#endif
+        lab_overlay(out,s);
+        __asm__ volatile("mfence" ::: "memory");
+#ifdef LAB_BENCH9
+        /* Direct is capped at every second refresh, even for a fast input. */
+#ifdef LAB_RECOVERY13
+        if (i && m->recovery.direct) {
+#else
+        if (i && s->mode==DIRECT) {
+#endif
+            uint64_t now=sceKernelGetProcessTime();
+            if (now<m->previous+23000) sceKernelUsleep((unsigned)(m->previous+23000-now));
+        }
+#endif
+        uint64_t shown=0,submit=sceKernelGetProcessTime();
+        unsigned previous=d->ownership.displayed;
+        if (!handoff_queue(&d->ownership,f.slot,f.tag) ||
+            !flip(d,(int)f.slot,f.tag,&shown,&m->fallback) ||
+            !handoff_confirm(&d->ownership,f.tag) || !lab_confirm(s,f.tag)) return 0;
+        if (d->ownership.displayed!=f.slot || d->ownership.slot[f.slot]!=HANDOFF_DISPLAYED)
+            return 0;
+        if (previous<d->ownership.count) {
+            if (d->ownership.slot[previous]!=HANDOFF_FREE) return 0;
+            ++d->retired;
+        }
+        ++d->confirmed[f.slot];
+        if (shown<submit || shown<=m->previous) {
+            LOG("invalid clock tag=%u\n",f.tag);
+            return 0;
+        }
+#ifdef LAB_SHARED5
+#ifdef LAB_RECOVERY13
+        if (p->gated && f.b<phases[phase].pairs && (!i || m->recovery.direct || f.kind==MID)) {
+#elif defined(LAB_BENCH9)
+        if (p->gated && f.b<phases[phase].pairs && (!i || s->mode==DIRECT || f.kind!=REAL)) {
+#else
+        if (p->gated && f.b<LAB_PAIRS && (!i || f.kind!=REAL)) {
+#endif
+            /* Prime immediately, then schedule relative to the confirmed flip. */
+#if defined(LAB_RECOVERY13) && !defined(LAB_INTEGRATED16)
+            uint64_t due=shown+(f.kind==MID?phases[phase].delay:0);
+#elif defined(LAB_INTEGRATED16)
+            uint64_t due=shown;
+            if (f.kind==MID) {
+                unsigned delay=lab_profile_mid(&profile,f.b,(unsigned)(finished-begin),
+                                               i>1?m->interval[i-2]:0,shown-m->previous);
+                if (!delay) return 0;
+                m->delays[m->counts[MID]]=delay;
+                due+=delay;
+            }
+#elif defined(LAB_ADAPTIVE11)
+            uint64_t due=shown;
+            if (i) {
+                unsigned delay=phases[phase].delay;
+#ifdef LAB_GUARD12
+                if (phases[phase].guard) {
+                    int late=shown-m->previous>25025 || (i>1 && m->interval[i-2]>25025);
+                    delay=lab_guarded_delay(&m->pacer,p->render[f.b],(unsigned)(finished-begin),late);
+                }
+#endif
+                if (!delay) delay=lab_next_delay(&m->pacer,p->render[f.b],
+                                                (unsigned)(finished-begin));
+                m->delays[f.b-1]=delay;
+                due+=delay;
+            }
+#elif defined(LAB_LATENCY10)
+            uint64_t due=shown+(i?phases[phase].delay:0);
+#elif defined(LAB_DUAL7)
+            uint64_t due=shown+(i?7500:0);
+#else
+            uint64_t due=shown+(i?13683:0);
+#endif
+            __atomic_store_n(&p->due[f.b+1],due,__ATOMIC_RELEASE);
+        }
+#endif
+        if (!i) m->start=shown;
+        else {
+            m->interval[i-1]=(uint32_t)(shown-m->previous);
+            m->wait[i-1]=(uint32_t)(shown-submit);
+            m->compute[i-1]=(uint32_t)(finished-begin);
+            if (f.kind==REAL) m->age[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
+#ifdef LAB_LATENCY10
+            if (f.kind==MID) m->source[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
+#endif
+#ifdef LAB_RECOVERY13
+            if (m->recovery.direct) {
+                m->source[f.b-1]=m->age[f.b-1];
+                ++m->direct_count;
+            }
+            m->late+=m->interval[i-1]>(m->recovery.direct?41708u:25025u);
+#else
+            m->late+=m->interval[i-1]>(s->mode==DIRECT?41708u:25025u);
+#endif
+            ++m->counts[f.kind];
+        }
+        m->previous=shown;
+#ifdef LAB_RECOVERY13
+        after_mid=f.kind==MID;
+        if (!after_mid) {
+            if (i && shown-m->last_real>41708) ++m->real_late;
+            m->last_real=shown;
+            if (f.b==phases[phase].pairs) return 1;
+        }
+#endif
+    }
+    return 1;
+}
+
+static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
+{
+    static producer p;
+    unsigned slot=0;
+#ifdef LAB_BENCH9
+    LOG("memory " LAB_MEMORY_KEY "=%llu peak=%llu graph=%llu probe=%llu shared=%u output=%u\n",
+        (unsigned long long)viewer_bytes(0),(unsigned long long)viewer_bytes(1),
+        (unsigned long long)graph_bytes(),(unsigned long long)probe_bytes(),2*BR_STRIDE,n*STRIDE);
+    for (phase=0;phase<sizeof phases/sizeof phases[0];phase++) {
+        unsigned scene=0,mode=phases[phase].mode;
+#ifdef LAB_FLOW14
+        if (!ngp_flow(phases[phase].flow)) { LOG("graph switch failed phase=%u\n",phase); return 0; }
+#endif
+        if (!bridge_phase(phases[phase].pairs,phases[phase].repeat)) return 0;
+#ifdef LAB_QUALITY15
+        quality_begin(phases[phase].step);
+#endif
+#ifdef LAB_LATENCY10
+        viewer_lighting(phases[phase].lighting);
+#endif
+        lab_session s={.buffers=n,.mode=mode,.first_slot=slot,.first_tag=1+phase*(LAB_SAMPLES+1)};
+        LOG("begin phase=%u mode=%u pairs=%u repeat=%u\n",phase,mode,
+            phases[phase].pairs,phases[phase].repeat);
+#ifdef LAB_FLOW14
+        LOG("profile phase=%u flow=%u bytes=%llu\n",phase,phases[phase].flow,
+            (unsigned long long)graph_bytes());
+#endif
+#else
+    for (unsigned scene=0;scene<SCENES;scene++) for (unsigned mode=0;mode<MODES;mode++) {
+#ifdef LAB_BRIDGE
+        if (bridge_mode() && (scene || mode!=PACED)) continue;
+#endif
+        lab_session s={.buffers=n,.scene=scene,.mode=mode,.first_slot=slot,
+                       .first_tag=1+((n-2)*SCENES*MODES+scene*MODES+mode)*250};
+#endif
+        static metrics m;
+        memset(&m,0,sizeof m);
+        memset(&p,0,sizeof p);
+        p.scene=scene;
+#ifdef LAB_PORTABLE17
+        p.load_period=phases[phase].repeat;
+#endif
+#ifdef LAB_SHARED5
+        p.gated=bridge_mode()!=0;
+#endif
+        if (!producer_start(&p)) { LOG("producer start failed\n"); return 0; }
+        int result=run(d,&s,pad,held,&p,&m);
+        if (!producer_stop(&p) || result==-2 || p.error<0) return -2;
+        if (p.error) { LOG("source failed line=%d\n",p.error); return 0; }
+        if (result!=1) return result;
+        summary(&m,&s,s.shown-1,&p);
+        /* The last slot stays on screen while the next phase primes history. */
+        slot=(slot+s.shown)%n;
+    }
+    return 1;
+}
+
+int main(void)
+{
+#ifdef LAB_PORTABLE17
+    LOG("build=17 " LAB_NAME " LSFG 4.0 dual Vulkan portable\n");
+#elif defined(LAB_INTEGRATED16)
+    LOG("build=16 HANGAR RT LSFG 4.0 dual Vulkan integrated\n");
+#elif defined(LAB_QUALITY15)
+    LOG("build=15 HANGAR RT LSFG 4.0 dual Vulkan quality\n");
+#elif defined(LAB_FLOW14)
+    LOG("build=14 HANGAR RT LSFG 4.0 dual Vulkan flow\n");
+#elif defined(LAB_RECOVERY13)
+    LOG("build=13 HANGAR RT LSFG 4.0 dual Vulkan recovery\n");
+#elif defined(LAB_GUARD12)
+    LOG("build=12 HANGAR RT LSFG 4.0 dual Vulkan guarded\n");
+#elif defined(LAB_ADAPTIVE11)
+    LOG("build=11 HANGAR RT LSFG 4.0 dual Vulkan adaptive\n");
+#elif defined(LAB_LATENCY10)
+    LOG("build=10 HANGAR RT LSFG 4.0 dual Vulkan latency\n");
+#elif defined(LAB_BENCH9)
+    LOG("build=9 HANGAR RT LSFG 4.0 dual Vulkan benchmark\n");
+#elif defined(LAB_RENDERER8)
+    LOG("build=8 " LAB_NAME " LSFG 4.0 dual Vulkan X2 SDR\n");
+#elif defined(LAB_DUAL7)
+    LOG("build=7B " LAB_NAME " LSFG 4.0 dual Vulkan X2 SDR\n");
+#elif defined(LAB_GPU7)
+    LOG("build=7A " LAB_NAME " LSFG 4.0 NGP1 3840x2160 flow=50 X2 SDR\n");
+#elif defined(LAB_NGP)
+    LOG("build=7 " LAB_NAME " LSFG 4.0 NGP1 3840x2160 flow=50 X2 SDR\n");
+#elif defined(LAB_VIEWER)
+    LOG("build=4 " LAB_NAME " final BGRA8 DIRECT BUFFERED PACED 1920x1080 SDR\n");
+#else
+    LOG("build=3 GPU sources DIRECT BUFFERED PACED 1920x1080 SDR\n");
+#endif
+    int user,pad=-1,result=1;
+    unsigned held=0;
+    sceUserServiceInitialize(NULL);
+    if (!sceUserServiceGetInitialUser(&user) && scePadInit()>=0)
+        pad=scePadOpen(user,0,0,NULL);
+    if (pad<0) LOG("automatic only, pad unavailable\n");
+    int error=gpu_open();
+    if (error) { LOG("GPU init line=%d\n",error); result=0; }
+    unsigned first=2,last=4;
+#ifdef LAB_BRIDGE
+    int route=error?0:bridge_connect();
+#ifdef LAB_PORTABLE17
+    LOG("surface=17 route=%d distinct_devices=%d\n",route,route==17);
+#elif defined(LAB_INTEGRATED16)
+    LOG("surface=16 route=%d distinct_devices=%d\n",route,route==16);
+#elif defined(LAB_QUALITY15)
+    LOG("surface=15 route=%d distinct_devices=%d\n",route,route==15);
+#elif defined(LAB_FLOW14)
+    LOG("surface=14 route=%d distinct_devices=%d\n",route,route==14);
+#elif defined(LAB_RECOVERY13)
+    LOG("surface=13 route=%d distinct_devices=%d\n",route,route==13);
+#elif defined(LAB_GUARD12)
+    LOG("surface=12 route=%d distinct_devices=%d\n",route,route==12);
+#elif defined(LAB_ADAPTIVE11)
+    LOG("surface=11 route=%d distinct_devices=%d\n",route,route==11);
+#elif defined(LAB_LATENCY10)
+    LOG("surface=10 route=%d distinct_devices=%d\n",route,route==10);
+#elif defined(LAB_BENCH9)
+    LOG("surface=9 route=%d distinct_devices=%d\n",route,route==9);
+#elif defined(LAB_RENDERER8)
+    LOG("surface=8 route=%d distinct_devices=%d\n",route,route==8);
+#elif defined(LAB_DUAL7)
+    LOG("surface=7B route=%d distinct_devices=%d\n",route,route==7);
+#endif
+#ifndef LAB_SHARED5
+    LOG("surface=4 route=%d LSFG 4.0\n",route);
+#endif
+    if (route<0) result=0;
+#ifdef LAB_GPU7
+    if (!route) result=0;
+#endif
+    if (route>0) first=last=3;
+#ifdef LAB_IMPORT6
+    if (route>0) {
+        int rc=gpu_import_history(bridge_pages(),BR_STRIDE);
+        LOG("route=%d input=%s import_error_line=%d\n",route,rc?"copy":"import",rc);
+#ifdef LAB_GPU7
+        if (rc) result=0;
+#endif
+    }
+#endif
+#endif
+    for (unsigned n=first;n<=last && result==1;n++) {
+        display d={.video=-1};
+        LOG("opening buffers=%u stride=%u\n",n,(unsigned)STRIDE);
+        result=0;
+        if (open_display(&d,n)) {
+            error=gpu_attach(d.base,STRIDE,n);
+            if (error) LOG("GPU attach line=%d\n",error);
+            else result=compare_modes(&d,n,pad,&held);
+            if (result==-2 || d.pending) {
+                LOG("unresolved worker, GPU work or flip, retaining mappings\n");
+                result=0;
+                goto leave;
+            }
+        }
+        gpu_detach();
+        if (!close_display(&d)) result=0;
+#ifdef LAB_NGP
+        if (result==1)
+            LOG("handoff buffers=%u slots=%u/%u/%u/%u retired=%u blank=confirmed\n",
+                n,d.confirmed[0],d.confirmed[1],d.confirmed[2],d.confirmed[3],d.retired);
+#endif
+    }
+    gpu_close();
+#ifdef LAB_BRIDGE
+    if (result==1 && route && !bridge_finish()) result=0;
+    bridge_close();
+#endif
+leave:
+    if (pad>=0) scePadClose(pad);
+    LOG("%s requesting shell exit\n",result==1?"COMPLETE":result<0?"STOP":"FAIL");
+    sceSystemServiceLoadExec("exit",NULL);
+    for (;;) sceKernelUsleep(250000);
+}

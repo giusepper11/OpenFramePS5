@@ -2,7 +2,9 @@
 # Build the local diagnostic ELF. Keep all upstream tools and libraries external.
 set -euo pipefail
 profile=probe
-if [[ $# == 5 && ( $2 == --sponza || $2 == --hangar ) ]]; then
+if [[ $# == 3 && ( $2 == --present || $2 == --lab-hangar || $2 == --lab-sponza ) ]]; then
+    profile=${2#--}
+elif [[ $# == 5 && ( $2 == --sponza || $2 == --hangar ) ]]; then
     profile=${2#--}
 elif [[ $# != 6 ]]; then
     echo "usage: bash tests/ps5/link.sh PS5_Vulkan MODULE_DIR EMPTY_OUTPUT_DIR FROZEN_RGBA FROZEN_FG AMD_TREE" >&2
@@ -99,7 +101,105 @@ PY
     objects+=("$install/lib/libopenframe-radv.a")
 }
 
-if [[ $profile != probe ]]; then
+if [[ $profile == present || $profile == lab-* ]]; then
+    game="$src/../../games/present"
+    if [[ ${OF_SURFACE17:-0} == 1 ]]; then
+        [[ ${OF_SURFACE16:-0} == 0 && ( $profile == lab-sponza || $profile == lab-hangar ) ]] || exit 2
+        OF_SURFACE16=1
+    fi
+    if [[ ${OF_SURFACE16:-0} == 1 ]]; then
+        [[ ${OF_SURFACE14:-0} == 0 && ${OF_SURFACE15:-0} == 0 ]] || exit 2
+        export OF_SURFACE14=1
+    fi
+    if [[ ${OF_SURFACE15:-0} == 1 ]]; then
+        [[ ${OF_SURFACE14:-0} == 0 ]] || exit 2
+        export OF_SURFACE14=1
+    fi
+    units=(app lab gpu producer pass)
+    flags=()
+    if [[ $profile == present ]]; then
+        bash "$game/shader.sh" "$out"
+    else
+        bash "$game/shader.sh" "$out" --viewer
+        bash "$game/../${profile#lab-}/shaders.sh" "$out"
+        units+=(viewer camera scene render)
+        flags=(-DSP_PS5 -DLAB_VIEWER -DOF_ENABLE_RADV -fno-math-errno -I"$src/../../include")
+        if [[ $profile == lab-hangar ]]; then flags+=(-DSP_HANGAR); fi
+        if [[ -n ${OF_NGP_KIT:-} ]]; then units+=(ngp); flags+=(-DLAB_NGP); fi
+    fi
+    if [[ ${OF_SURFACE14:-0} == 1 ]]; then
+        [[ ${OF_SURFACE10:-0} == 0 && ${OF_SURFACE11:-0} == 0 && ${OF_SURFACE12:-0} == 0 && ${OF_SURFACE13:-0} == 0 ]] || exit 2
+        flags+=(-DLAB_FLOW14)
+        if [[ ${OF_SURFACE17:-0} == 1 ]]; then flags+=(-DLAB_PORTABLE17); fi
+        if [[ ${OF_SURFACE16:-0} == 1 ]]; then
+            flags+=(-DLAB_INTEGRATED16 -DLAB_RECOVERY13 -DLAB_ADAPTIVE11 -DLAB_GUARD12)
+        fi
+        if [[ ${OF_SURFACE15:-0} == 1 ]]; then flags+=(-DLAB_QUALITY15); fi
+        OF_SURFACE10=1
+    fi
+    if [[ ${OF_SURFACE13:-0} == 1 ]]; then
+        [[ ${OF_SURFACE10:-0} == 0 && ${OF_SURFACE11:-0} == 0 && ${OF_SURFACE12:-0} == 0 ]] || exit 2
+        flags+=(-DLAB_RECOVERY13)
+        OF_SURFACE10=1
+    fi
+    if [[ ${OF_SURFACE12:-0} == 1 ]]; then
+        [[ ${OF_SURFACE11:-0} == 0 ]] || exit 2
+        flags+=(-DLAB_GUARD12)
+        OF_SURFACE11=1
+    fi
+    if [[ ${OF_SURFACE11:-0} == 1 ]]; then
+        [[ ${OF_SURFACE10:-0} == 0 ]] || exit 2
+        flags+=(-DLAB_ADAPTIVE11)
+        OF_SURFACE10=1
+    fi
+    if [[ ${OF_SURFACE10:-0} == 1 ]]; then
+        [[ ${OF_SURFACE9:-0} == 0 ]] || exit 2
+        flags+=(-DLAB_LATENCY10)
+        OF_SURFACE9=1
+    fi
+    if [[ ${OF_SURFACE9:-0} == 1 ]]; then
+        [[ ${OF_SURFACE8:-0} == 0 ]] || exit 2
+        flags+=(-DLAB_BENCH9)
+        OF_SURFACE8=1
+    fi
+    if [[ ${OF_SURFACE8:-0} == 1 || ${OF_SURFACE7:-0} == 2 ]]; then
+        [[ $profile == lab-hangar || ${OF_SURFACE17:-0} == 1 ]] || exit 2
+        [[ -n ${OF_NGP_KIT:-} && ${OF_SURFACE4:-0} == 0 && ${OF_SURFACE5:-0} == 0 ]] || exit 2
+        source_headers="$out/source"
+        if [[ ${OF_SURFACE8:-0} == 1 ]]; then
+            [[ ${OF_SURFACE7:-0} == 0 ]] || exit 2
+            flags+=(-DLAB_RENDERER8)
+            source_headers="$out"
+        else
+            mkdir "$source_headers"
+            bash "$game/shader.sh" "$source_headers" --linear-source
+        fi
+        flags+=(-DLAB_BRIDGE -DLAB_SHARED5 -DLAB_GPU7 -DLAB_DUAL7)
+        target_cc -std=c99 -Wall -Wextra -Werror "${flags[@]}" -I"$driver/include" -I"$src/../../src/radv" \
+            -I"$source_headers" -c "$game/lab7/dual.c" -o "$out/dual.o"
+        objects+=("$out/dual.o")
+    elif [[ ${OF_SURFACE7:-0} == 1 ]]; then
+        [[ $profile == lab-hangar && -n ${OF_NGP_KIT:-} && ${OF_SURFACE4:-0} == 0 && ${OF_SURFACE5:-0} == 0 ]] || exit 2
+        units+=(shared5)
+        flags+=(-DLAB_BRIDGE -DLAB_SHARED5 -DLAB_GPU7)
+    elif [[ ${OF_SURFACE5:-0} == 1 ]]; then
+        [[ $profile == lab-hangar && -n ${OF_NGP_KIT:-} && ${OF_SURFACE4:-0} == 0 ]] || exit 2
+        units+=(shared5)
+        flags+=(-DLAB_BRIDGE -DLAB_SHARED5)
+    elif [[ ${OF_SURFACE4:-0} == 1 ]]; then
+        [[ $profile == lab-hangar && -n ${OF_NGP_KIT:-} ]] || exit 2
+        units+=(bridge)
+        flags+=(-DLAB_BRIDGE)
+    fi
+    for unit in "${units[@]}"; do
+        source_file="$game/$unit.c"
+        if [[ $unit == pass ]]; then source_file="$src/../../src/radv/pass.c"; fi
+        case $unit in camera|scene|render) source_file="$game/../sponza/$unit.c" ;; esac
+        target_cc -std=c99 -Wall -Wextra -Werror "${flags[@]}" -I"$driver/include" -I"$src/../../src/radv" \
+            -I"$out" -c "$source_file" -o "$out/$unit.o"
+        objects+=("$out/$unit.o")
+    done
+elif [[ $profile != probe ]]; then
     game="$src/../../games/sponza"
     flags=()
     if [[ $profile == hangar ]]; then flags=(-DSP_HANGAR); fi
@@ -267,14 +367,37 @@ head -n 6 "$out/imports.txt"
 cp "$archive" "$out/"
 {
     echo "PS5_Vulkan: $vk_revision"
-    if [[ $profile != probe ]]; then echo "Viewer: $profile SP_PROFILE=${SP_PROFILE:-0} SP_FP16=${SP_FP16:-0} SP_BUDGET=${SP_BUDGET:-0} SP_COMPACT=${SP_COMPACT:-0} SP_HANGAR_VISUAL=${SP_HANGAR_VISUAL:-0} SP_COMPACT_STABLE=${SP_COMPACT_STABLE:-0} SP_COMPACT_DETAIL=${SP_COMPACT_DETAIL:-0} SP_COMPACT_GUARD=${SP_COMPACT_GUARD:-0} SP_COMPACT_REPEAT=${SP_COMPACT_REPEAT:-0} SP_COMPACT_PAIR=${SP_COMPACT_PAIR:-0} SP_EMBEDDED=${SP_EMBEDDED:-0}"; fi
+    if [[ $profile == present ]]; then
+        echo "Present Lab: v3 GPU sources and paced SDR compute"
+    elif [[ $profile == lab-* ]]; then
+        if [[ ${OF_SURFACE17:-0} == 1 ]]; then
+            echo "Present Lab: v17 NGP1 flow 33 portable private local use only $profile"
+        elif [[ ${OF_SURFACE16:-0} == 1 ]]; then
+            echo "Present Lab: v16 NGP1 flow 33 integrated private local use only $profile"
+        elif [[ ${OF_SURFACE15:-0} == 1 ]]; then
+            echo "Present Lab: v15 NGP1 flow quality private local use only $profile"
+        elif [[ ${OF_SURFACE14:-0} == 1 ]]; then
+            echo "Present Lab: v14 NGP1 flow 50/33/25 private local use only $profile"
+        elif [[ -n ${OF_NGP_KIT:-} ]]; then
+            echo "Present Lab: v5 NGP1 flow 50 private local use only $profile"
+        else
+            echo "Present Lab: v4 final color $profile"
+        fi
+    elif [[ $profile != probe ]]; then
+        echo "Viewer: $profile SP_PROFILE=${SP_PROFILE:-0} SP_FP16=${SP_FP16:-0} SP_BUDGET=${SP_BUDGET:-0} SP_COMPACT=${SP_COMPACT:-0} SP_HANGAR_VISUAL=${SP_HANGAR_VISUAL:-0} SP_COMPACT_STABLE=${SP_COMPACT_STABLE:-0} SP_COMPACT_DETAIL=${SP_COMPACT_DETAIL:-0} SP_COMPACT_GUARD=${SP_COMPACT_GUARD:-0} SP_COMPACT_REPEAT=${SP_COMPACT_REPEAT:-0} SP_COMPACT_PAIR=${SP_COMPACT_PAIR:-0} SP_EMBEDDED=${SP_EMBEDDED:-0}"
+    fi
     grep -v '^fork:' "$driver/PROVENANCE.txt"
     clang --version | head -n 1
     "$sdk/bin/prospero-lld" --version
 } > "$out/PROVENANCE.txt"
 cd "$out"
 extra=(inventory.h FidelityFX.txt)
-if [[ $profile == probe ]]; then
+if [[ $profile == present ]]; then
+    extra=(lab_{blend,orbit,coast}.{h,spv})
+elif [[ $profile == lab-* ]]; then
+    extra=(lab_blend.h lab_blend.spv sp_vert.h sp_frag.h)
+    if [[ -n ${OF_NGP_KIT:-} ]]; then extra+=(ngp_private.h lab_ngp_{input,output,tiled}.{h,spv} lab_summary.{h,spv}); fi
+elif [[ $profile == probe ]]; then
     extra=(inventory.h frozen.h install/lib/* install/include/openframe/* install/share/OpenFrame/*)
 fi
 sha256sum libvulkan_radeon.ps5.a openframe.pie eboot.elf imports.txt PROVENANCE.txt "${extra[@]}" > SHA256SUMS

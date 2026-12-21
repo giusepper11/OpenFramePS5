@@ -14,6 +14,16 @@ elif sys.argv[4:] == ["sponza"]:
     identity = ("PPSA99318", "OPENFRAMESPONZA1", "OpenFrame Sponza")
     if not (app / "scene.bin").stat().st_size:
         raise SystemExit("Empty Sponza scene")
+elif sys.argv[4:] in (["lab-hangar"], ["lab-sponza"], ["lab-sponza-hangar-slot"]):
+    hangar = sys.argv[4] == "lab-hangar"
+    hangar_slot = hangar or sys.argv[4] == "lab-sponza-hangar-slot"
+    identity = (("PPSA99321", "OPENFRAMELABHANG", "Present Lab 4 - Hangar RT") if hangar_slot else
+                ("PPSA99322", "OPENFRAMELABSPON", "Present Lab 4 - Sponza"))
+    notice = app / "licenses" / ("Hangar.md" if hangar else "Sponza.txt")
+    if not (app / "scene.bin").stat().st_size or not notice.stat().st_size:
+        raise SystemExit("Missing viewer asset or credit")
+elif sys.argv[4:] == ["present"]:
+    identity = ("PPSA99320", "OPENFRAMEPRESENT", "OpenFrame Present Lab")
 elif sys.argv[4:] not in ([], ["probe"]):
     raise SystemExit("Unexpected profile")
 title, content, name = identity

@@ -1,0 +1,86 @@
+#include "viewer.h"
+#include "lab.h"
+#include "../sponza/render.h"
+#include "../sponza/camera.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static sp_renderer *renderer;
+#ifdef LAB_QUALITY15
+static unsigned sample_tick;
+void hangar_tick(unsigned tick) { sample_tick=tick; }
+#endif
+#ifdef LAB_LATENCY10
+static unsigned lighting=3;
+void viewer_lighting(unsigned profile) { lighting=profile; }
+#endif
+static float poses[6][8];
+#ifdef LAB_BENCH9
+extern uint64_t sp_lab_bytes(const sp_renderer *,int);
+uint64_t viewer_bytes(int peak) { return sp_lab_bytes(renderer,peak); }
+#endif
+
+int viewer_open(of_fsr_radv_device *device)
+{
+    const char *path="/app0/scene.bin",*error=NULL;
+#ifdef LAB_HOST
+    path=getenv("LAB_SCENE");
+    if (!path) return 0;
+#endif
+    sp_scene scene={0};
+    if (!sp_load(&scene,path)) return 0;
+    memcpy(poses,scene.cameras,sizeof poses);
+    renderer=sp_create(&scene,LAB_W,LAB_H,&error);
+    sp_free(&scene);
+    if (!renderer || !sp_import_supported(renderer)) {
+        fprintf(stderr,"viewer: %s\n",error?error:"host import unavailable");
+        return 0;
+    }
+    return sp_device(renderer,device);
+}
+
+VkCommandBuffer viewer_frame(unsigned scene,unsigned id,VkBuffer destination,VkDeviceSize bytes)
+{
+    /* Replay the same trajectory from scratch for each schedule. */
+    sp_camera camera={.tour=1};
+    const sp_input neutral={0,128,128,128,128,0,0};
+#ifdef SP_HANGAR
+    sp_pose(&camera,poses,0);
+    unsigned tick=scene*150+id;
+#else
+    sp_pose(&camera,poses,scene?3:0);
+#endif
+#ifdef LAB_QUALITY15
+    tick=sample_tick;
+    camera.elapsed=(tick%480)/60.f;
+#elif defined(LAB_RENDERER8)
+    /* Repeat the smooth eight-second camera orbit without a pose cut. */
+    camera.elapsed=(id%240)/30.f;
+#else
+    camera.elapsed=id/30.f;
+#endif
+    sp_step(&camera,poses,neutral,0);
+    float vp[16];
+    sp_matrix(&camera,vp);
+#ifdef SP_HANGAR
+#ifdef LAB_ADAPTIVE11
+    unsigned profile=lighting==4?((id/60)%2?1:3):lighting;
+    hg_frame(renderer,camera.eye,profile,tick,tick);
+#elif defined(LAB_LATENCY10)
+    hg_frame(renderer,camera.eye,lighting,tick,tick);
+#else
+    hg_frame(renderer,camera.eye,3,tick,tick);
+#endif
+#else
+    sp_objects(renderer,1,camera.pose,camera.elapsed,camera.elapsed);
+#endif
+    const char *error=NULL;
+    return sp_record_final(renderer,vp,destination,bytes,&error);
+}
+
+void viewer_close(void)
+{
+    if (renderer) sp_destroy(renderer);
+    renderer=NULL;
+}

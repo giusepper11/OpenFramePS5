@@ -29,6 +29,9 @@ rendering. Memory includes SDK and extra viewer resources, excluding existing
 renderer inputs, display buffers and driver allocations. These results cover
 one run per scene. [Baseline details](openspec/changes/migrate-viewers-embedded-fg/results.md) · [Three additional runs per demo](docs/ps5-repeatability.md) · [Repeat the benchmark](docs/compact.md#repeatability-check)
 
+For an isolated VideoOut test, [Present Lab](games/present/README.md)
+compares repeated and synthetic intermediate frames on 2, 3 and 4 buffers.
+
 ## Technical specifications
 
 | Component | Details |

@@ -1,0 +1,521 @@
+#define VK_NO_PROTOTYPES
+#include "gpu.h"
+#ifdef LAB_BRIDGE
+#include "bridge.h"
+#include <string.h>
+#endif
+#include "import_slot.h"
+#include "lab_blend.h"
+#ifdef LAB_NGP
+#include "ngp.h"
+#include "lab_summary.h"
+#endif
+#ifdef LAB_VIEWER
+#include "viewer.h"
+#else
+#include "lab_orbit.h"
+#include "lab_coast.h"
+#endif
+#include <pthread.h>
+#if defined(LAB_GPU7) && defined(BR_PRODUCER)
+static VkResult clock_result, pipeline_result;
+#ifndef LAB_RENDERER8
+static unsigned char clock_page[16384] __attribute__((aligned(16384)));
+#endif
+#endif
+
+#ifdef LAB_HOST
+extern VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance,const char *);
+#define RESOLVE vkGetInstanceProcAddr
+#else
+extern VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance,const char *);
+#define RESOLVE vk_icdGetInstanceProcAddr
+#endif
+
+#define COMMANDS(F) F(GetDeviceQueue) F(CreateCommandPool) F(AllocateCommandBuffers) \
+    F(ResetCommandBuffer) F(BeginCommandBuffer) F(CmdBindDescriptorSets) F(CmdBindPipeline) \
+    F(CmdDispatch) F(CmdPipelineBarrier) F(EndCommandBuffer) F(CreateFence) F(ResetFences) \
+    F(QueueSubmit) F(WaitForFences) F(DestroyFence) F(DestroyCommandPool) F(DestroyDevice) \
+    F(FlushMappedMemoryRanges) F(MapMemory) F(UnmapMemory) F(InvalidateMappedMemoryRanges) F(CmdUpdateBuffer) F(GetMemoryHostPointerPropertiesEXT)
+
+/* Separate command pools and fences. Only queue submission is externally synchronized. */
+static pthread_mutex_t queue_lock=PTHREAD_MUTEX_INITIALIZER;
+typedef struct {
+    VkCommandPool pool;
+    VkCommandBuffer cmd;
+    VkFence fence;
+} stream;
+
+static struct {
+    VkInstance instance;
+    PFN_vkDestroyInstance DestroyInstance;
+    struct radv_context c;
+    VkQueue queue;
+    stream presenter,producer;
+    struct radv_pass pass,scene[SCENES];
+    struct radv_resource clock;
+    struct radv_resource history[2], outputs[4];
+#ifdef LAB_NGP
+    struct final_surface final[2];
+    uint64_t session;
+    struct radv_resource stats;
+    struct radv_pass summary;
+    uint32_t *report;
+#endif
+    void *mapped[2];
+#ifdef LAB_IMPORT6
+    VkDeviceSize import_alignment;
+    void *input[2];
+#endif
+    unsigned count;
+#define FIELD(fn) PFN_vk##fn fn;
+    COMMANDS(FIELD)
+#undef FIELD
+} gpu;
+
+#if defined(LAB_DUAL7) && !defined(BR_PRODUCER)
+const void *viewer_device_handle(void) { return gpu.c.device; }
+#ifdef LAB_BENCH9
+uint64_t graph_bytes(void) { return gpu.c.allocated-gpu.stats.allocation_bytes; }
+uint64_t probe_bytes(void) { return gpu.stats.allocation_bytes; }
+#endif
+#endif
+
+#if defined(LAB_GPU7) && defined(BR_PRODUCER)
+void gpu_probe_info(struct gpu_probe *info)
+{
+    *info=(struct gpu_probe){.clock=clock_result,.pipeline=pipeline_result,
+        .heaps=gpu.c.memory.memoryHeapCount,.types=gpu.c.memory.memoryTypeCount};
+    for (unsigned i=0;i<info->types;i++) {
+        VkMemoryPropertyFlags flags=gpu.c.memory.memoryTypes[i].propertyFlags;
+        if (flags&VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) info->visible++;
+    }
+}
+#endif
+
+#define BUFFER(i) {i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,NULL}
+static const VkDescriptorSetLayoutBinding bindings[]={BUFFER(0),BUFFER(1),BUFFER(2)};
+enum { BYTES=LAB_WORDS*4 };
+#ifdef LAB_NGP
+static const VkDescriptorSetLayoutBinding probe[]={BUFFER(0),BUFFER(1),BUFFER(2),BUFFER(3)};
+static const uint32_t probe_sizes[]={BYTES,BYTES,BYTES,12};
+static const struct shader summary={"summary",lab_summary,sizeof lab_summary,probe,4,{1,1,1},NULL,probe_sizes};
+const uint32_t *gpu_summary(void) { return gpu.report; }
+#endif
+static const uint32_t sizes[]={BYTES,BYTES,BYTES};
+static const struct shader blend={"lab_blend",lab_blend,sizeof lab_blend,bindings,3,{128,1,1},NULL,sizes};
+
+#ifndef LAB_VIEWER
+static const uint32_t source_sizes[]={BYTES,4};
+static const struct shader sources[SCENES]={
+    {"orbit",lab_orbit,sizeof lab_orbit,bindings,2,{8,8,1},NULL,source_sizes},
+    {"coast",lab_coast,sizeof lab_coast,bindings,2,{8,8,1},NULL,source_sizes}
+};
+
+#endif
+#define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
+#define OK(call) CHECK((call)==VK_SUCCESS)
+
+#if defined(LAB_VIEWER) && (!defined(LAB_RENDERER8) || defined(BR_PRODUCER))
+#define LAB_BORROW_DEVICE
+#endif
+
+int gpu_open(void)
+{
+    struct radv_context *c=&gpu.c;
+#ifdef LAB_BORROW_DEVICE
+    of_fsr_radv_device borrowed;
+    CHECK(viewer_open(&borrowed));
+    VkDevice device=c->device=borrowed.device;
+    unsigned family=borrowed.family;
+    PFN_vkGetDeviceProcAddr GetDeviceProcAddr=(PFN_vkGetDeviceProcAddr)
+        borrowed.resolve(borrowed.instance,"vkGetDeviceProcAddr");
+    PFN_vkGetPhysicalDeviceMemoryProperties properties=(PFN_vkGetPhysicalDeviceMemoryProperties)
+        borrowed.resolve(borrowed.instance,"vkGetPhysicalDeviceMemoryProperties");
+    CHECK(GetDeviceProcAddr && properties);
+    properties(borrowed.physical,&c->memory);
+#else
+    VkApplicationInfo app={.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO,.apiVersion=VK_API_VERSION_1_2};
+    VkInstanceCreateInfo ci={.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,.pApplicationInfo=&app};
+    PFN_vkCreateInstance create=(PFN_vkCreateInstance)RESOLVE(NULL,"vkCreateInstance");
+    CHECK(create);
+    VkInstance instance;
+    OK(create(&ci,NULL,&instance));
+    gpu.instance=instance;
+#define LOAD(name) PFN_vk##name name=(PFN_vk##name)RESOLVE(instance,"vk" #name); CHECK(name)
+    LOAD(DestroyInstance);
+    gpu.DestroyInstance=DestroyInstance;
+    LOAD(EnumeratePhysicalDevices);
+    LOAD(GetPhysicalDeviceMemoryProperties);
+    LOAD(GetPhysicalDeviceQueueFamilyProperties);
+    LOAD(CreateDevice);
+    LOAD(GetDeviceProcAddr);
+#undef LOAD
+    uint32_t count=1;
+    VkPhysicalDevice physical;
+    VkResult rc=EnumeratePhysicalDevices(instance,&count,&physical);
+    CHECK((rc==VK_SUCCESS || rc==VK_INCOMPLETE) && count);
+    GetPhysicalDeviceMemoryProperties(physical,&c->memory);
+    VkQueueFamilyProperties families[32];
+    count=32;
+    GetPhysicalDeviceQueueFamilyProperties(physical,&count,families);
+    unsigned family=0;
+    while (family<count && !(families[family].queueFlags&VK_QUEUE_COMPUTE_BIT)) ++family;
+    CHECK(family<count);
+    float priority=1;
+    VkDeviceQueueCreateInfo qc={.sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .queueFamilyIndex=family,.queueCount=1,.pQueuePriorities=&priority};
+    const char *extension=VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME;
+    VkDeviceCreateInfo dc={.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,.queueCreateInfoCount=1,
+        .pQueueCreateInfos=&qc,.enabledExtensionCount=1,.ppEnabledExtensionNames=&extension};
+    VkDevice device;
+    OK(CreateDevice(physical,&dc,NULL,&device));
+    c->device=device;
+#endif
+#ifdef LAB_IMPORT6
+#ifdef LAB_BORROW_DEVICE
+    VkPhysicalDevice physical=borrowed.physical;
+    PFN_vkGetPhysicalDeviceProperties2 get_props=(PFN_vkGetPhysicalDeviceProperties2)
+        borrowed.resolve(borrowed.instance,"vkGetPhysicalDeviceProperties2");
+#else
+    PFN_vkGetPhysicalDeviceProperties2 get_props=(PFN_vkGetPhysicalDeviceProperties2)
+        RESOLVE(instance,"vkGetPhysicalDeviceProperties2");
+#endif
+    if (get_props) {
+        VkPhysicalDeviceExternalMemoryHostPropertiesEXT host={
+            .sType=VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT};
+        VkPhysicalDeviceProperties2 props={.sType=VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,.pNext=&host};
+        get_props(physical,&props);
+        gpu.import_alignment=host.minImportedHostPointerAlignment;
+    }
+#endif
+#define GET(fn) (PFN_vk##fn)GetDeviceProcAddr(device,"vk" #fn)
+#define LOAD(fn) gpu.fn=GET(fn); CHECK(gpu.fn);
+    COMMANDS(LOAD)
+#undef LOAD
+#define LOAD(fn) c->fn=GET(fn); CHECK(c->fn);
+    RADV_FUNCTIONS(LOAD)
+#undef LOAD
+    gpu.GetDeviceQueue(device,family,0,&gpu.queue);
+    for (unsigned i=0;i<2;i++) {
+        stream *st=i?&gpu.presenter:&gpu.producer;
+        VkCommandPoolCreateInfo pc={.sType=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+            .queueFamilyIndex=family,.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT};
+        VkCommandPool pool;
+        OK(gpu.CreateCommandPool(device,&pc,NULL,&pool));
+        st->pool=pool;
+        VkCommandBufferAllocateInfo ca={.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool=pool,.commandBufferCount=1};
+        OK(gpu.AllocateCommandBuffers(device,&ca,&st->cmd));
+        VkFenceCreateInfo fc={.sType=VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        VkFence fence;
+        OK(gpu.CreateFence(device,&fc,NULL,&fence));
+        st->fence=fence;
+    }
+#if (!defined(LAB_GPU7) || !defined(BR_PRODUCER)) && !defined(LAB_RENDERER8)
+    for (unsigned i=0;i<2;i++) {
+        OK(radv_allocate(c,&gpu.history[i],VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_FORMAT_UNDEFINED,(VkExtent3D){0},BYTES));
+#if defined(LAB_BRIDGE) || defined(LAB_HOST) || (defined(LAB_VIEWER) && !defined(LAB_NGP))
+        void *mapped;
+        OK(gpu.MapMemory(device,gpu.history[i].memory,0,VK_WHOLE_SIZE,0,&mapped));
+        gpu.mapped[i]=mapped;
+#endif
+    }
+#endif
+#ifndef LAB_VIEWER
+#if defined(LAB_GPU7) && defined(BR_PRODUCER)
+    clock_result=radv_allocate(c,&gpu.clock,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                               VK_FORMAT_UNDEFINED,(VkExtent3D){0},4);
+    pipeline_result=radv_compile(c,sources+ORBIT,gpu.scene+ORBIT);
+    CHECK(pipeline_result==VK_SUCCESS);
+    if (clock_result!=VK_SUCCESS) {
+        CHECK(gpu.import_alignment && !((uintptr_t)clock_page%gpu.import_alignment)
+              && !(sizeof clock_page%gpu.import_alignment));
+        CHECK(radv_import_usage(c,&gpu.clock,clock_page,sizeof clock_page,
+            gpu.GetMemoryHostPointerPropertiesEXT,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
+    }
+    (void)blend;
+#else
+    OK(radv_allocate(c,&gpu.clock,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     VK_FORMAT_UNDEFINED,(VkExtent3D){0},4));
+    for (unsigned i=0;i<SCENES;i++) OK(radv_compile(c,sources+i,gpu.scene+i));
+#endif
+#endif
+#if !defined(LAB_GPU7) || !defined(BR_PRODUCER)
+    OK(radv_compile(c,&blend,&gpu.pass));
+#elif defined(LAB_RENDERER8)
+    (void)blend;
+#endif
+#ifdef LAB_NGP
+    OK(radv_allocate(c,&gpu.stats,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,(VkExtent3D){0},12));
+    void *report;
+    OK(gpu.MapMemory(device,gpu.stats.memory,0,VK_WHOLE_SIZE,0,&report));
+    gpu.report=report;
+    OK(radv_compile(c,&summary,&gpu.summary));
+    return ngp_open(c,GetDeviceProcAddr);
+#else
+    return 0;
+#endif
+}
+
+#if defined(LAB_BRIDGE) && (defined(LAB_HOST) || defined(LAB_IMPORT6))
+int gpu_import_history(void *pages,unsigned stride)
+{
+    CHECK(pages && stride>=BYTES && !gpu.count);
+    /* Keep both local buffers usable if either import fails. */
+    struct radv_resource slots[2]={0};
+    void *maps[2]={0};
+    VkBufferUsageFlags usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+#if defined(LAB_RENDERER8) && defined(BR_PRODUCER)
+    usage|=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+#endif
+#ifdef LAB_IMPORT6
+    CHECK(!gpu.input[0] && gpu.import_alignment && !((uintptr_t)pages%gpu.import_alignment)
+          && !(stride%gpu.import_alignment));
+#else
+    usage|=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+#endif
+    for (unsigned i=0;i<2;i++) {
+        if (!radv_import_usage(&gpu.c,&slots[i],(char *)pages+i*stride,stride,
+            gpu.GetMemoryHostPointerPropertiesEXT,usage,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) goto failed;
+        if (gpu.MapMemory(gpu.c.device,slots[i].memory,0,VK_WHOLE_SIZE,0,&maps[i])) goto failed;
+    }
+    for (unsigned i=0;i<2;i++) {
+        struct radv_resource *r=&gpu.history[i];
+        if (gpu.mapped[i]) gpu.UnmapMemory(gpu.c.device,r->memory);
+        radv_release(&gpu.c,r);
+        *r=slots[i];
+        gpu.mapped[i]=maps[i];
+#ifdef LAB_IMPORT6
+        gpu.input[i]=(char *)pages+i*stride;
+#endif
+    }
+    return 0;
+failed:
+    for (unsigned i=0;i<2;i++) {
+        if (maps[i]) gpu.UnmapMemory(gpu.c.device,slots[i].memory);
+        radv_release(&gpu.c,&slots[i]);
+    }
+    return __LINE__;
+}
+#endif
+
+int gpu_attach(void *base,unsigned stride,unsigned count)
+{
+    CHECK(base && stride>=BYTES && count>=2 && count<=4 && !gpu.count);
+    for (unsigned i=0;i<count;i++)
+        CHECK(radv_import_slot(&gpu.c,gpu.outputs+i,(char *)base+i*stride,stride,
+                               gpu.GetMemoryHostPointerPropertiesEXT));
+    gpu.count=count;
+    return 0;
+}
+
+#if defined(LAB_HOST) || (defined(LAB_GPU7) && defined(BR_PRODUCER)) || (defined(LAB_VIEWER) && !defined(LAB_NGP))
+uint32_t *gpu_history(unsigned index)
+{
+    VkMappedMemoryRange range={.sType=VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory=gpu.history[index%2].memory,.size=VK_WHOLE_SIZE};
+    if (gpu.InvalidateMappedMemoryRanges(gpu.c.device,1,&range)) return NULL;
+    return gpu.mapped[index%2];
+}
+#endif
+
+static int submit_and_wait(VkCommandBuffer cmd,stream *st)
+{
+    VkDevice device=gpu.c.device;
+    VkSubmitInfo submit={.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO,.commandBufferCount=1,.pCommandBuffers=&cmd};
+    OK(gpu.ResetFences(device,1,&st->fence));
+    CHECK(!pthread_mutex_lock(&queue_lock));
+    VkResult rc=gpu.QueueSubmit(gpu.queue,1,&submit,st->fence);
+    pthread_mutex_unlock(&queue_lock);
+    OK(rc);
+    uint64_t timeout=2000000000ull;
+#if defined(LAB_HOST) && defined(LAB_VIEWER)
+    /* Full scenes on a software Vulkan ICD can exceed the console timeout. */
+    timeout=120000000000ull;
+#endif
+    if (gpu.WaitForFences(device,1,&st->fence,VK_TRUE,timeout)!=VK_SUCCESS) return -__LINE__;
+    return 0;
+}
+
+static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource *resources,
+                    unsigned id)
+{
+    int source=st==&gpu.producer;
+    VkCommandBuffer cmd=st->cmd;
+    OK(gpu.ResetCommandBuffer(cmd,0));
+    int direct=0;
+#ifdef LAB_NGP
+    direct=!source && id;
+#endif
+    if (!direct) CHECK(radv_bind(&gpu.c,pass,resources,source?2:3));
+    VkCommandBufferBeginInfo begin={.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    OK(gpu.BeginCommandBuffer(cmd,&begin));
+#ifdef LAB_NGP
+    if (direct) {
+        const struct final_surface *a=&gpu.final[(id-1)%2],*b=&gpu.final[id%2];
+        CHECK(a->sequence==id-1 && b->sequence==id);
+        int rc=ngp_record(cmd,a,b,&resources[2]);
+        if (rc) return rc;
+    }
+#endif
+    if (source) {
+        gpu.CmdUpdateBuffer(cmd,gpu.clock.buffer,0,4,&id);
+        VkMemoryBarrier ready={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT,.dstAccessMask=VK_ACCESS_SHADER_READ_BIT};
+        gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                               0,1,&ready,0,NULL,0,NULL);
+    }
+    if (!direct) {
+        gpu.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pass->pipeline);
+        gpu.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pass->layout,0,1,&pass->set,0,NULL);
+        if (source) gpu.CmdDispatch(cmd,LAB_W/8,9*128/8,1);
+        else gpu.CmdDispatch(cmd,LAB_WORDS/128,1,1);
+    }
+#ifdef LAB_NGP
+    if (!source) {
+        VkMemoryBarrier ready={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT,.dstAccessMask=VK_ACCESS_SHADER_READ_BIT};
+        gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                               0,1,&ready,0,NULL,0,NULL);
+        const struct radv_resource checks[]={resources[0],resources[1],resources[2],gpu.stats};
+        CHECK(radv_bind(&gpu.c,&gpu.summary,checks,4));
+        gpu.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,gpu.summary.pipeline);
+        gpu.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,gpu.summary.layout,0,1,&gpu.summary.set,0,NULL);
+        gpu.CmdDispatch(cmd,1,1,1);
+    }
+#endif
+    VkMemoryBarrier visible={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT,
+        .dstAccessMask=VK_ACCESS_HOST_READ_BIT|(source?VK_ACCESS_SHADER_READ_BIT:0)};
+    gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT|(source?VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT:0),
+        0,1,&visible,0,NULL,0,NULL);
+    OK(gpu.EndCommandBuffer(cmd));
+    int rc=submit_and_wait(cmd,st);
+#ifdef LAB_NGP
+    if (!rc && !source) {
+        VkMappedMemoryRange range={.sType=VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .memory=gpu.stats.memory,.size=VK_WHOLE_SIZE};
+        OK(gpu.InvalidateMappedMemoryRanges(gpu.c.device,1,&range));
+    }
+#endif
+    return rc;
+}
+
+int gpu_source(unsigned scene,unsigned id)
+{
+    CHECK(scene<SCENES && id<=LAB_PAIRS);
+#if defined(LAB_GPU7) && defined(BR_PRODUCER)
+    CHECK(scene==ORBIT && gpu.input[id%2]);
+#endif
+#ifdef LAB_VIEWER
+#ifdef LAB_NGP
+    struct final_surface *s=&gpu.final[id%2];
+    s->ready=0;
+    if (!id) ++gpu.session;
+#endif
+#if defined(LAB_BRIDGE) && !defined(BR_PRODUCER)
+    if (bridge_mode()) {
+#ifdef LAB_IMPORT6
+        void *input=gpu.input[id%2];
+#ifdef LAB_DUAL7
+        int ready=bridge_receive(id,input);
+        if (ready<0) return ready;
+        CHECK(ready);
+#else
+        CHECK(bridge_receive(id,input?input:gpu.mapped[id%2]));
+#endif
+#else
+        CHECK(bridge_receive(id,bridge_mode()==IMPORTED?
+            (char *)bridge_pages()+(id%2)*BR_STRIDE:gpu.mapped[id%2]));
+#endif
+        VkMappedMemoryRange range={.sType=VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .memory=gpu.history[id%2].memory,.size=VK_WHOLE_SIZE};
+        OK(gpu.FlushMappedMemoryRanges(gpu.c.device,1,&range));
+        *s=(struct final_surface){gpu.c.device,&gpu.history[id%2],
+            gpu.session,id,LAB_W,LAB_H,LAB_W*4,VK_FORMAT_B8G8R8A8_SRGB,1};
+        return 0;
+    }
+#endif
+    VkCommandBuffer cmd=viewer_frame(scene,id,gpu.history[id%2].buffer,BYTES);
+    CHECK(cmd);
+    int rc=submit_and_wait(cmd,&gpu.producer);
+#ifdef LAB_NGP
+    if (!rc) *s=(struct final_surface){gpu.c.device,&gpu.history[id%2],
+        gpu.session,id,LAB_W,LAB_H,LAB_W*4,VK_FORMAT_B8G8R8A8_SRGB,1};
+#endif
+    return rc;
+#else
+    const struct radv_resource resources[]={gpu.history[id%2],gpu.clock};
+    return dispatch(&gpu.producer,gpu.scene+scene,resources,id);
+#endif
+}
+
+int gpu_render(const lab_frame *f)
+{
+#ifdef LAB_NGP
+    if (f->slot>=gpu.count || (f->kind==MID && (!f->b || f->a!=f->b-1))) {
+        ngp_reset();
+        return __LINE__;
+    }
+#else
+    CHECK(f->slot<gpu.count);
+#endif
+    unsigned a=f->a%2,b=f->kind==MID?f->b%2:a;
+    const struct radv_resource resources[]={gpu.history[a],gpu.history[b],gpu.outputs[f->slot]};
+#ifdef LAB_NGP
+    if (f->kind==MID) {
+        int rc=dispatch(&gpu.presenter,&gpu.pass,resources,f->b);
+        if (!rc) rc=ngp_complete();
+        if (rc) ngp_reset();
+        return rc;
+    }
+    if (f->kind==HOLD || !f->b) ngp_reset();
+#endif
+    return dispatch(&gpu.presenter,&gpu.pass,resources,0);
+}
+
+void gpu_detach(void)
+{
+    for (unsigned i=0;i<4;i++) radv_release(&gpu.c,gpu.outputs+i);
+    gpu.count=0;
+}
+
+void gpu_close(void)
+{
+    VkDevice device=gpu.c.device;
+    if (device && gpu.DestroyDevice) {
+#ifdef LAB_NGP
+        ngp_close();
+        if (gpu.report) gpu.UnmapMemory(device,gpu.stats.memory);
+        radv_retire(&gpu.c,&gpu.summary);
+        radv_release(&gpu.c,&gpu.stats);
+#endif
+        radv_retire(&gpu.c,&gpu.pass);
+        for (unsigned i=0;i<SCENES;i++) radv_retire(&gpu.c,gpu.scene+i);
+        radv_release(&gpu.c,&gpu.clock);
+        for (unsigned i=0;i<2;i++) {
+            if (gpu.mapped[i]) gpu.UnmapMemory(device,gpu.history[i].memory);
+            radv_release(&gpu.c,gpu.history+i);
+        }
+        for (unsigned i=0;i<2;i++) {
+            stream *st=i?&gpu.presenter:&gpu.producer;
+            if (st->fence) gpu.DestroyFence(device,st->fence,NULL);
+            if (st->pool) gpu.DestroyCommandPool(device,st->pool,NULL);
+        }
+#ifndef LAB_BORROW_DEVICE
+        gpu.DestroyDevice(device,NULL);
+#endif
+    }
+#ifdef LAB_BORROW_DEVICE
+    viewer_close();
+#else
+    if (gpu.instance && gpu.DestroyInstance) gpu.DestroyInstance(gpu.instance,NULL);
+#endif
+}

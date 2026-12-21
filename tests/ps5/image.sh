@@ -4,7 +4,23 @@ set -euo pipefail
 title=PPSA99317
 name=OpenFrame-RADV-PPSA99317.exfat
 size=64M
-if [[ $# == 2 && $2 == --sponza ]]; then
+if [[ $# == 2 && $2 == --present ]]; then
+    title=PPSA99320
+    name=OpenFrame-Present-PPSA99320.exfat
+elif [[ $# == 2 && $2 == --lab-hangar ]]; then
+    title=PPSA99321
+    name=OpenFrame-Lab-Hangar-PPSA99321.exfat
+    size=224M
+elif [[ $# == 2 && $2 == --lab-sponza ]]; then
+    title=PPSA99322
+    name=OpenFrame-Lab-Sponza-PPSA99322.exfat
+    if [[ ${OF_LAB17_HANGAR_SLOT:-0} == 1 ]]; then
+        [[ ${OF_SURFACE17:-0} == 1 ]] || exit 2
+        title=PPSA99321
+        name=OpenFrame-Lab-Hangar-PPSA99321.exfat
+    fi
+    size=384M
+elif [[ $# == 2 && $2 == --sponza ]]; then
     title=PPSA99318
     name=OpenFrame-Sponza-PPSA99318.exfat
     size=384M

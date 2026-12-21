@@ -1,0 +1,122 @@
+#include "bridge.h"
+#include "gpu.h"
+#include "ngp.h"
+#ifndef LAB_GPU7
+#include "avenue.h"
+#endif
+#include "../display_pattern.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"line %d: %s\n",__LINE__,#x); return 1; } } while (0)
+static uint32_t reference[LAB_W*LAB_H];
+
+int main(int argc,char **argv)
+{
+    void *out=NULL;
+    CHECK(argc==3 && !posix_memalign(&out,2097152,2*BR_STRIDE));
+    CHECK(!gpu_open() && bridge_connect()==atoi(argv[1]));
+    char *pages=bridge_pages();
+    CHECK(pages && !bridge_finish() && !bridge_receive(1,reference));
+    CHECK(gpu_import_history(pages+1,BR_STRIDE));
+    if (atoi(argv[2])) {
+        CHECK(!gpu_import_history(pages,BR_STRIDE));
+        CHECK(gpu_import_history(pages,BR_STRIDE));
+    }
+    CHECK(!gpu_attach(out,BR_STRIDE,2));
+#ifdef LAB_BENCH9
+    CHECK(viewer_bytes(1)>=viewer_bytes(0) && viewer_bytes(0) && graph_bytes() && probe_bytes());
+    CHECK(!bridge_phase(0,0) && bridge_phase(1,0) && !bridge_phase(1,0));
+    for (unsigned i=0;i<=1;i++) {
+        CHECK(!gpu_source(0,i));
+        lab_frame real={.kind=REAL,.a=i,.b=i,.slot=i};
+        CHECK(!gpu_render(&real));
+        CHECK(lab_check((uint32_t *)((char *)out+i*BR_STRIDE),&real,0));
+    }
+#ifdef LAB_RECOVERY13
+    CHECK(bridge_finish() && bridge_phase(3,0));
+    for (unsigned id=0;id<=3;id++) {
+        CHECK(!gpu_source(0,id));
+        if (id==1 || id==3) {
+            lab_frame mid={.kind=MID,.a=id-1,.b=id,.slot=0};
+            CHECK(!gpu_render(&mid) && lab_check(out,&mid,0) && lab_distinct());
+        }
+        lab_frame real={.kind=REAL,.a=id,.b=id,.slot=1};
+        CHECK(!gpu_render(&real));
+    }
+#endif
+#ifdef LAB_INTEGRATED16
+    CHECK(ngp_flow(33));
+#elif defined(LAB_FLOW14)
+    const unsigned profiles[]={50,33,25,50};
+    uint64_t baseline=graph_bytes();
+    unsigned signatures[4]={0};
+    CHECK(!ngp_flow(42));
+    for (unsigned k=0;k<4;k++) {
+        CHECK(ngp_flow(profiles[k]));
+        CHECK(profiles[k]==50?graph_bytes()==baseline:graph_bytes()<baseline);
+#ifdef LAB_QUALITY15
+        lab_quality quality={0};
+        quality_begin(2);
+#endif
+#endif
+    CHECK(bridge_finish() && bridge_phase(LAB_PAIRS,1));
+#if defined(LAB_LATENCY10) && !defined(LAB_FLOW14)
+    viewer_lighting(1);
+#endif
+#endif
+    lab_session session={.mode=PACED,.buffers=2,.first_tag=1};
+    CHECK(!gpu_source(0,0));
+    for (unsigned i=0;i<=LAB_SAMPLES;i++) {
+        CHECK(lab_plan(&session,1));
+        lab_frame f=session.pending;
+        if (f.kind==MID) CHECK(!gpu_source(0,f.b));
+        CHECK(!gpu_render(&f));
+        uint32_t *pixels=(uint32_t *)((char *)out+f.slot*BR_STRIDE);
+        CHECK(lab_check(pixels,&f,0) && gpu_summary()[0]==lab_signature(pixels));
+        const uint32_t *linear;
+        if (f.kind==MID) {
+            linear=ngp_pixels();
+            CHECK(linear && lab_distinct());
+#if defined(LAB_FLOW14) && !defined(LAB_INTEGRATED16)
+            signatures[k]=lab_signature(pixels);
+#ifdef LAB_QUALITY15
+            CHECK(quality_score(&quality,f.b,pixels,signatures[k]));
+            CHECK(quality.samples==8040*f.b && quality.error && quality.reflected && quality.edges);
+#endif
+#endif
+        } else {
+#ifdef LAB_GPU7
+#ifdef LAB_RENDERER8
+            if (f.a) CHECK(memcmp(reference,pages+(f.a%2)*BR_STRIDE,sizeof reference));
+#endif
+            memcpy(reference,pages+(f.a%2)*BR_STRIDE,sizeof reference);
+#ifndef LAB_RENDERER8
+            CHECK(reference[0]==(0xff290000u|f.a));
+#endif
+#else
+            avenue(reference,f.a);
+#endif
+            linear=reference;
+            const uint32_t *history=gpu_history(f.a);
+            CHECK(history && !memcmp(reference,history,sizeof reference));
+        }
+        for (unsigned y=0;y<LAB_H;y++) for (unsigned x=0;x<LAB_W;x++)
+            CHECK(linear[y*LAB_W+x]==pixels[display_tile(x,y,LAB_COLS)]);
+        if (LAB_PAIRS==2) CHECK(fwrite(linear,sizeof reference,1,stdout)==1);
+        else CHECK(fwrite(gpu_summary(),sizeof(uint32_t),1,stdout)==1);
+        CHECK(lab_confirm(&session,f.tag));
+    }
+#if defined(LAB_FLOW14) && !defined(LAB_INTEGRATED16)
+    }
+    CHECK(signatures[0]==signatures[3] && signatures[0]!=signatures[1] &&
+          signatures[0]!=signatures[2] && signatures[1]!=signatures[2]);
+#endif
+    gpu_detach();
+    gpu_close();
+    CHECK(bridge_finish());
+    bridge_close();
+    free(out);
+    return fflush(stdout)!=0;
+}

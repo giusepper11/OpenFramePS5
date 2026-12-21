@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# != 5 || ( $1 != hangar && $1 != sponza ) ]]; then
+    echo "usage: bash games/present/package_viewer.sh hangar|sponza PS5_Vulkan SCENE_BIN CREDIT_DIR NEW_OUTPUT_DIR" >&2
+    exit 2
+fi
+tools=$(realpath "$(dirname "$0")/../../tests/ps5")
+credit=credits_license.txt
+if [[ $1 == hangar ]]; then credit=LICENSE.md; fi
+[[ -s $3 && -s $4/$credit ]] || { echo "Missing scene or credits" >&2; exit 2; }
+mkdir -p "$(dirname "$5")"
+mkdir -- "$5"
+bash "$tools/link.sh" "$2" "--lab-$1" "$5/link"
+bash "$tools/stage.sh" "$2" "$5/link" "$4" "$5/stage" "--lab-$1" "$3"
+bash "$tools/image.sh" "$5/stage" "--lab-$1"

@@ -1,0 +1,190 @@
+"""Synthetic telemetry for the direct/X2 benchmark parser."""
+import unittest
+from analyze_lab9 import PLANS, KINDS, analyze
+
+
+def fixture(version=9):
+    kind = KINDS[version]
+    yield f"build={version} HANGAR RT LSFG 4.0 dual Vulkan {kind}"
+    yield f"surface={version} route={version} distinct_devices=1"
+    yield f"route={version} input=import import_error_line=0"
+    yield "opening buffers=3 stride=10485760"
+    yield "memory hangar=500 peak=800 graph=200 probe=16 shared=20971520 output=31457280"
+    total = 0
+    plan = PLANS[version]
+    for phase, (mode, pairs, repeat, *settings) in enumerate(plan):
+        mid = pairs if mode else 0
+        yield f"begin phase={phase} mode={mode} pairs={pairs} repeat={repeat}"
+        dt = 16683 if mode else 33366
+        graph = 200
+        if version in (14, 15):
+            graph = 100 + 2*settings[-1]
+            yield f"profile phase={phase} flow={settings[-1]} bytes={graph}"
+        if version == 15:
+            yield (f"quality phase={phase} step={settings[2]} frames=120 samples=964800 "
+                   "error=2894400 blend=5788800 large=0 squared=2894400 ref_sig=a1234567")
+            yield f"detail phase={phase} edges=100 gradient=100 loss=2 moving=80 echo=1"
+            yield f"reflection phase={phase} reflected=55 reflection=165 temporal=50 variation=10"
+        if version in (16, 17):
+            yield f"profile phase={phase} flow=33 bytes={graph}"
+            if pairs == 5400:
+                for source in range(900, 5401, 900):
+                    yield (f"sample phase={phase} id={source} entries={source//300} "
+                           f"returns={source//300} hangar=500 graph={graph}")
+        if version in (13, 16, 17):
+            cycles = pairs//300 if settings[2] and repeat == 300 else 0
+            mid -= cycles*130
+            yield (f"recovery phase={phase} auto={settings[2]} direct={cycles*130} "
+                   f"entries={cycles} returns={cycles} enter={62 if cycles else 0} "
+                   f"resume={192 if cycles else 0} real_late=1")
+        total += pairs + mid + 1
+        if version in (11, 12, 16, 17):
+            delay = settings[1]
+            yield (f"pacer phase={phase} samples={mid-1} low={delay or 7000} "
+                   f"median={delay or 8000} high={delay or 9000} changes={0 if delay else 12}")
+        if version in (12, 16, 17):
+            yield f"guard phase={phase} enabled={settings[2]} misses=0 maximum=0 margin=0"
+        if version >= 10:
+            yield (f"latency phase={phase} lighting={settings[0]} delay={settings[1]} "
+                   f"real50=25000 real95=30000 real99=32000 first95={14000 if mode else 30000}")
+        yield (f"result phase={phase} mode={mode} real={pairs} mid={mid} hold=0 us={dt*(pairs+mid)} "
+               f"late=0 dt95={dt} dt99={dt} max={dt} fallback=0")
+        yield (f"work phase={phase} render50=9000 render95=10000 over=0 mid95={8000 if mid else 0} "
+               f"age95=12000 blocked=0 changed={pairs} distinct={mid} real_sig=abcd1234 mid_sig=123456ab")
+        yield f"resident phase={phase} hangar=500 graph={graph}"
+    slots = [(total + 2 - i) // 3 for i in range(3)]
+    yield f"handoff buffers=3 slots={slots[0]}/{slots[1]}/{slots[2]}/0 retired={total-1} blank=confirmed"
+    yield "COMPLETE requesting shell exit"
+
+
+class Lab9(unittest.TestCase):
+    def test_portable(self):
+        hangar = "".join("[PresentLab] " + line + "\n" for line in fixture(17)).replace(
+            "hangar=", "renderer=")
+        sponza = hangar.replace("HANGAR RT", "SPONZA").replace("lighting=3", "lighting=0")
+        for log in (hangar, sponza):
+            _, rows = analyze(log.splitlines(), version=17)
+            self.assertEqual(len(rows), 8)
+            self.assertEqual(rows[6]["returns"], 2)
+        for old, new in (("SPONZA", "HANGAR RT"), ("renderer=500", "renderer=501"),
+                         ("lighting=0", "lighting=3"), ("flow=33", "flow=25")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(sponza.replace(old, new, 1).splitlines(), version=17)
+
+    def test_integrated(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(16))
+        _, rows = analyze(log.splitlines(), version=16)
+        self.assertEqual(len(rows), 9)
+        self.assertEqual(rows[-1]["samples"], 3059)
+        self.assertEqual(rows[-1]["checkpoints"], 6)
+        for old, new in (("id=900 ", "id=901 "), ("returns=3 ", "returns=2 "),
+                         ("entries=18 returns=18 hangar=500", "entries=18 returns=18 hangar=501"),
+                         ("samples=3059", "samples=5399"), ("enabled=1", "enabled=0"),
+                         ("direct=2340", "direct=2339"), ("flow=33", "flow=50")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), version=16)
+
+    def test_quality(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(15))
+        _, rows = analyze(log.splitlines(), version=15)
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(rows[0]["mae"], "1.0000")
+        self.assertEqual(rows[-1]["echo_pct"], "1.2500")
+        for old, new in (("samples=964800", "samples=964799"), ("step=8", "step=2"),
+                         ("echo=1", "echo=81"), ("temporal=50", "temporal=0"),
+                         ("ref_sig=a1234567", "ref_sig=b1234567"), ("squared=2894400", "squared=1")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), version=15)
+
+    def test_flow(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(14))
+        _, rows = analyze(log.splitlines(), version=14)
+        self.assertEqual(len(rows), 17)
+        self.assertEqual(rows[-1]["graph"], 200)
+        for old, new in (("flow=33", "flow=25"), ("bytes=150", "bytes=166"),
+                         ("graph=166", "graph=168"), ("profile phase=1 ", "profile phase=2 "),
+                         ("real_sig=abcd1234", "real_sig=12345678")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), version=14)
+        with self.assertRaisesRegex(ValueError, "midpoint replay"):
+            analyze([line.replace("123456ab", "abcd1234") if "work phase=16 " in line else line
+                     for line in log.splitlines()], version=14)
+
+    def test_recovery(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(13))
+        _, rows = analyze(log.splitlines(), version=13)
+        self.assertEqual(rows[-1]["mid"], 680)
+        for old, new in (("returns=2", "returns=1"), ("direct=260", "direct=261"),
+                         ("resume=192", "resume=170"), ("mid=340", "mid=600"),
+                         ("auto=1", "auto=0"), ("real_late=1", "real_late=121")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), version=13)
+
+    def test_guard(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(12))
+        log = log.replace("enabled=1 misses=0 maximum=0 margin=0",
+                          "enabled=1 misses=1 maximum=500 margin=375", 1).replace("late=0 ", "late=1 ")
+        _, rows = analyze(log.splitlines(), version=12)
+        self.assertEqual(len(rows), 14)
+        self.assertEqual(rows[3]["margin"], 375)
+        for old, new in (("enabled=1", "enabled=0"), ("margin=375", "margin=625"),
+                         ("maximum=500", "maximum=1500"), ("margin=375", "margin=370"),
+                         ("misses=1", "misses=2"), ("guard phase=2", "guard phase=1")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), version=12)
+
+    def test_adaptive(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(11))
+        _, rows = analyze(log.splitlines(), lab11=True)
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(rows[-1]["samples"], 1799)
+        with self.assertRaisesRegex(ValueError, "final grids"):
+            analyze([line.replace("abcd1234", "abcd5678") if "work phase=2 " in line else line
+                     for line in log.splitlines()], lab11=True)
+        for old, new in (("samples=479", "samples=480"), ("low=7000", "low=6999"),
+                         ("median=8000", "median=9500"), ("high=9000", "high=16001"),
+                         ("changes=12", "changes=0"), ("pacer phase=0", "pacer phase=1"),
+                         ("delay=0", "delay=7500"), ("lighting=4", "lighting=3")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), lab11=True)
+
+    def test_latency(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(10))
+        _, rows = analyze(log.splitlines(), True)
+        self.assertEqual(len(rows), 13)
+        self.assertEqual(rows[-1]["first95"], 14000)
+        for old, new in (("lighting=3", "lighting=1"), ("delay=7500", "delay=0"),
+                         ("real99=32000", "real99=29000"), ("first95=30000", "first95=14000"),
+                         ("latency phase=1 ", "latency phase=2 "), ("age95=12000", "age95=33000"),
+                         ("distinct=120", "distinct=119"), ("hangar=500 graph", "hangar=501 graph")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), True)
+
+    def setUp(self):
+        self.log = "".join("[PresentLab] " + line + "\n" for line in fixture())
+
+    def test_complete(self):
+        memory, rows = analyze(self.log.splitlines())
+        self.assertEqual(memory["graph"], 200)
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(rows[1]["fps"], rows[1]["source_fps"])
+        self.assertEqual(rows[-1]["mid"], 5400)
+        self.assertEqual(rows[-1]["fps"], "59.941")
+
+    def test_reject(self):
+        for old, new in (("distinct_devices=1", "distinct_devices=0"),
+                         ("input=import", "input=copy"), ("phase=1 ", "phase=2 "),
+                         ("repeat=4", "repeat=0"), ("real=300", "real=299"),
+                         ("changed=300", "changed=0"), ("mid=5400", "mid=0"),
+                         ("fallback=0", "fallback=1"), ("blank=confirmed", "blank=missing"),
+                         ("COMPLETE", "FAIL")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(self.log.replace(old, new, 1).splitlines())
+        with self.assertRaises(ValueError):
+            analyze(self.log.splitlines()[:-2])
+        with self.assertRaises(ValueError):
+            analyze((self.log * 2).splitlines())
+
+
+if __name__ == "__main__":
+    unittest.main()

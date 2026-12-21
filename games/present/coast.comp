@@ -1,0 +1,34 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define SCENE_ID 83u
+#include "source.glsl"
+
+// Layered landscape with independently scrolling silhouettes and water.
+vec3 scene(vec2 uv,float t)
+{
+    float horizon=-.19;
+    bool water=uv.y<horizon;
+    float depth=max(horizon-uv.y,0.);
+    float ripple=sin(uv.y*198.+3.*t+sin(14.*uv.x+t));
+    if (water) {
+        uv.y=horizon+depth*.62+.019*ripple;
+        uv.x+=depth*.032*sin(uv.y*320.+4.*t);
+    }
+    vec2 sun=uv-vec2(.62*cos(t),.28+.075*sin(t));
+    float r=length(sun);
+    vec3 sky=mix(vec3(1.,.43,.24),vec3(.13,.15,.46),smoothstep(-.18,.8,uv.y));
+    sky+=vec3(.5,.32,.12)*exp(-4.*r);
+    sky=mix(sky,vec3(1.,.94,.64),1.-smoothstep(.145,.148,r));
+    for (int i=0;i<3;i++) {
+        float j=float(i);
+        float x=uv.x*3.+t*(j+1.);
+        float height=.11-.12*j+.09*sin(x)+.052*cos(x*3.)+.013*sin(11.*x);
+        vec3 rock=mix(vec3(.53,.30,.44),vec3(.04,.095,.18),j*.5);
+        sky=mix(rock,sky,smoothstep(height,height+.004,uv.y));
+    }
+    if (water) {
+        sky=mix(sky,vec3(.03,.15,.28),.32+depth*.56);
+        sky+=vec3(.92,.47,.18)*exp(-10.*abs(sun.x))*smoothstep(.48,.96,ripple);
+    }
+    return sky;
+}

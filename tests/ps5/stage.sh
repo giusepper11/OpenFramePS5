@@ -3,10 +3,19 @@
 set -euo pipefail
 profile=probe
 title=PPSA99317
-if [[ $# == 6 && ( $5 == --sponza || $5 == --hangar ) ]]; then
+if [[ $# == 4 && $3 == --present ]]; then
+    profile=present
+    title=PPSA99320
+elif [[ $# == 6 && ( $5 == --sponza || $5 == --hangar || $5 == --lab-hangar || $5 == --lab-sponza ) ]]; then
     profile=${5#--}
     title=PPSA99318
     if [[ $profile == hangar ]]; then title=PPSA99319; fi
+    if [[ $profile == lab-hangar ]]; then title=PPSA99321; fi
+    if [[ $profile == lab-sponza ]]; then title=PPSA99322; fi
+    if [[ ${OF_LAB17_HANGAR_SLOT:-0} == 1 ]]; then
+        [[ $profile == lab-sponza && ${OF_SURFACE17:-0} == 1 ]] || exit 2
+        title=PPSA99321
+    fi
     scene=$(realpath "$6")
 elif [[ $# != 4 ]]; then
     echo "usage: bash tests/ps5/stage.sh PS5_Vulkan LINK_DIR AMD_TREE NEW_OUTPUT_DIR" >&2
@@ -15,7 +24,7 @@ fi
 src=$(cd "$(dirname "$0")" && pwd)
 root=$(realpath "$1")
 link=$(realpath "$2")
-amd=$(realpath "$3")
+if [[ $profile != present ]]; then amd=$(realpath "$3"); fi
 out=$(realpath -m "$4")
 pin=7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc
 if [[ -e "$out" || -L "$out" ]]; then
@@ -36,27 +45,38 @@ work=$(mktemp -d "$(dirname "$out")/.openframe.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 app="$work/homebrew/$title"
 mkdir -p "$app/sce_sys" "$app/sce_module" "$app/licenses"
-python3 "$src/icon.py" "$app/sce_sys/icon0.png" "$profile"
+python3 "$src/icon.py" "$app/sce_sys/icon0.png" "${profile#lab-}"
 cp "$src/../../LICENSE" "$app/licenses/OpenFrame.txt"
 cp "$root/LICENSE" "$app/licenses/PS5_Vulkan.txt"
 cp "$root/NOTICE.md" "$app/licenses/PS5_Vulkan.md"
 assets=()
-if [[ $profile != probe ]]; then
+if [[ $profile == present ]]; then
+    {
+        echo "OpenFrame Present Lab - local diagnostic only."
+        echo "See licenses/ for OpenFrame and PS5_Vulkan notices."
+        echo "Runtime companion: BlackBearReloaded, GPL-3.0-or-later"
+        cat "$link/PROVENANCE.txt"
+    } > "$app/LEGAL.txt"
+elif [[ $profile != probe ]]; then
     cp "$scene" "$app/scene.bin"
     cmp "$scene" "$app/scene.bin"
     assets=("homebrew/$title/scene.bin")
-    if [[ $profile == hangar ]]; then
+    if [[ ${profile#lab-} == hangar ]]; then
         credit=Hangar
         cp "$amd/LICENSE.md" "$app/licenses/Hangar.md"
     else
         credit=Sponza
         cp "$amd/credits_license.txt" "$app/licenses/Sponza.txt"
     fi
-    cp "$link/FidelityFX.txt" "$app/licenses/FidelityFX.txt"
+    if [[ $profile != lab-* ]]; then cp "$link/FidelityFX.txt" "$app/licenses/FidelityFX.txt"; fi
     {
         echo "OpenFrame $credit - local personal use only. Do not redistribute."
-        echo "See licenses/ for OpenFrame, $credit, FidelityFX and PS5_Vulkan notices."
-        echo "FidelityFX SDK: 7539ae8b6568ad29ed78a753404351daf3b5cca7"
+        if [[ $profile == lab-* ]]; then
+            echo "Present Lab. See licenses/ for OpenFrame, $credit and PS5_Vulkan notices."
+        else
+            echo "See licenses/ for OpenFrame, $credit, FidelityFX and PS5_Vulkan notices."
+            echo "FidelityFX SDK: 7539ae8b6568ad29ed78a753404351daf3b5cca7"
+        fi
         echo "Runtime companion: BlackBearReloaded, GPL-3.0-or-later"
         cat "$link/PROVENANCE.txt"
     } > "$app/LEGAL.txt"
@@ -87,6 +107,12 @@ content, name = ("OPENFRAMESPONZA1", "OpenFrame Sponza") if title == "PPSA99318"
     "OPENFRAMERADVPRO", "OpenFrame RADV Probe")
 if title == "PPSA99319":
     content, name = "OPENFRAMEHANGAR1", "OpenFrame Hangar RT"
+if title == "PPSA99320":
+    content, name = "OPENFRAMEPRESENT", "OpenFrame Present Lab"
+if title == "PPSA99321":
+    content, name = "OPENFRAMELABHANG", "Present Lab 4 - Hangar RT"
+if title == "PPSA99322":
+    content, name = "OPENFRAMELABSPON", "Present Lab 4 - Sponza"
 data.update(titleId=title, conceptId=title[4:], contentId=f"UP9000-{title}_00-{content}")
 data["localizedParameters"] = {"defaultLanguage": "en-US",
                                "en-US": {"titleName": name}}
@@ -101,7 +127,9 @@ for file in "$app/eboot.bin" "$app/sce_module/libc.prx"; do
 done
 [[ $(grep -c '^integrity: valid$' "$work/inspection.txt") == 2 ]]
 "$tool" self --extract --file "$app/eboot.bin" --out "$work/extracted.elf"
-python3 "$src/verify_stage.py" "$app" "$link/eboot.elf" "$work/extracted.elf" "$profile"
+stage_profile=$profile
+if [[ $profile == lab-sponza && $title == PPSA99321 ]]; then stage_profile=lab-sponza-hangar-slot; fi
+python3 "$src/verify_stage.py" "$app" "$link/eboot.elf" "$work/extracted.elf" "$stage_profile"
 rm "$work/extracted.elf"
 (
     cd "$work"

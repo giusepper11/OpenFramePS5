@@ -19,7 +19,7 @@ def modules(path):
     names = re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic)
     expected = {"libSceAgc.prx", "libSceAgcDriver.prx", "libSceVideoOut.sprx",
                 "libSceLibcInternal.sprx", "libSceSystemService.sprx", "libkernel.sprx"}
-    if sponza:
+    if sponza or present:
         expected.update(("libScePad.sprx", "libSceUserService.sprx"))
     if path == elf:
         expected = {name.replace(".sprx", ".prx") for name in expected}
@@ -27,8 +27,10 @@ def modules(path):
     return dynamic, names
 
 
-require(len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] in ("probe", "sponza", "hangar")),
-        "Expected PIE ELF [probe|sponza]")
+lab_viewer = sys.argv[3:] in (["lab-hangar"], ["lab-sponza"])
+require(lab_viewer or len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] in ("probe", "sponza", "hangar", "present")),
+        "Expected PIE ELF [probe|sponza|hangar|present|lab-hangar|lab-sponza]")
+present = lab_viewer or sys.argv[3:] == ["present"]
 sponza = sys.argv[-1] in ("sponza", "hangar")
 pie, elf = map(Path, sys.argv[1:3])
 symbols = output("llvm-nm", "--defined-only", pie)
@@ -44,7 +46,14 @@ scene = ("sp_load", "sp_create", "sp_draw_inputs", "radv_CreateGraphicsPipelines
 if "of_fg_record" in code:
     scene = scene[:5] + ("of_fg_record", "of_fg_complete", "of_fg_pending_views",
                          "of_embedded_fg_record_frame", "of_embedded_flow_record")
-for symbol in common + (scene if sponza else probe):
+required = ("lab_plan", "gpu_source", "lab_confirm", "lab_check", "producer_start",
+            "gpu_render", "radv_CreateComputePipelines", "vk_common_CmdDispatch") if present else (
+                scene if sponza else probe)
+if lab_viewer:
+    required += ("sp_create", "sp_load", "sp_record_final", "viewer_frame", "radv_CreateGraphicsPipelines")
+    require(not {"sp_effects_run_ex", "fg_record_frame", "of_fg_record"}.intersection(code),
+            "Unexpected embedded interpolation backend")
+for symbol in common + required:
     require(symbol in code, f"Missing code for {symbol}")
 
 for path in (pie, elf):

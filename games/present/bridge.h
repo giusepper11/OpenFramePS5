@@ -1,0 +1,31 @@
+#ifndef PRESENT_BRIDGE_H
+#define PRESENT_BRIDGE_H
+#include "lab.h"
+enum { BR_STRIDE=10*1024*1024, BR_BYTES=LAB_W*LAB_H*4, BR_COUNT=LAB_PAIRS+1 };
+enum { LOCAL, SHARED_COPY, STREAM_COPY, IMPORTED };
+int bridge_connect(void);
+int bridge_receive(unsigned id,void *target);
+int bridge_finish(void);
+void bridge_close(void);
+void *bridge_pages(void);
+int bridge_mode(void);
+#ifdef LAB_QUALITY15
+#include "quality.h"
+void hangar_tick(unsigned tick);
+void quality_begin(unsigned stride);
+int quality_score(lab_quality *q,unsigned id,const uint32_t *out,unsigned signature);
+#endif
+#ifdef LAB_FLOW14
+int ngp_flow(unsigned flow);
+#endif
+#ifdef LAB_LATENCY10
+void viewer_lighting(unsigned profile);
+#endif
+#ifdef LAB_BENCH9
+int bridge_phase(unsigned pairs,unsigned repeat_every);
+uint64_t viewer_bytes(int peak);
+uint64_t graph_bytes(void);
+uint64_t probe_bytes(void);
+#endif
+unsigned bridge_signature(const uint32_t *pixels);
+#endif

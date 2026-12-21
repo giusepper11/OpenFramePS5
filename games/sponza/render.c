@@ -20,6 +20,9 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance, c
 struct buffer { VkBuffer handle; VkDeviceMemory memory; void *map; };
 struct image { VkImage handle; VkDeviceMemory memory; VkImageView view; };
 struct sp_renderer {
+#ifdef LAB_BENCH9
+    uint64_t live_bytes,peak_bytes,staging_bytes;
+#endif
 #ifdef SP_HANGAR
     #include "../hangar/state.inc"
 #endif
@@ -280,6 +283,12 @@ int sp_device(sp_renderer *r,of_fsr_radv_device *out)
 }
 #endif
 
+#ifdef LAB_BENCH9
+uint64_t sp_lab_bytes(const sp_renderer *r,int peak)
+{
+    return peak?r->peak_bytes:r->live_bytes;
+}
+#endif
 static int allocate(sp_renderer *r,VkMemoryRequirements req,VkMemoryPropertyFlags flags,VkDeviceMemory *out)
 {
     for (uint32_t i=0;i<r->memory.memoryTypeCount;++i) {
@@ -292,6 +301,11 @@ static int allocate(sp_renderer *r,VkMemoryRequirements req,VkMemoryPropertyFlag
             ai.pNext=&flags_info;
 #endif
             CHECK(r->vkAllocateMemory(r->device,&ai,NULL,out));
+#ifdef LAB_BENCH9
+            r->live_bytes+=ai.allocationSize;
+            if (r->live_bytes>r->peak_bytes) r->peak_bytes=r->live_bytes;
+            if (out==&r->staging.memory) r->staging_bytes=ai.allocationSize;
+#endif
             return 1;
         }
     }
@@ -398,6 +412,10 @@ static int upload_map(sp_renderer *r,const sp_scene *s,unsigned map)
         0,0,NULL,0,NULL,1,&barrier);
     if (!submit(r)) return 0;
     free_buffer(r,&r->staging);
+#ifdef LAB_BENCH9
+    r->live_bytes-=r->staging_bytes;
+    r->staging_bytes=0;
+#endif
     r->staging=(struct buffer){0};
     return 1;
 }
@@ -757,11 +775,11 @@ const uint32_t *sp_draw(sp_renderer *r,const float vp[16],const char **error)
 }
 
 static int draw(sp_renderer *r,const float vp[16],const float previous[16],
-                float jitter_x,float jitter_y,sp_inputs *out,int readback,const char **error)
+                float jitter_x,float jitter_y,sp_inputs *out,int readback,VkBuffer final,const char **error)
 {
     *error="invalid draw";
     if (out) *out=(sp_inputs){0};
-    if (!r || !vp || !previous || (!out && !readback) ||
+    if (!r || !vp || !previous || (!out && !readback && !final) ||
         !(jitter_x>=-.5f && jitter_x<=.5f && jitter_y>=-.5f && jitter_y<=.5f)) return 0;
     if (!begin(r)) { *error=r->error; return 0; }
 #ifdef SP_HANGAR
@@ -824,14 +842,21 @@ static int draw(sp_renderer *r,const float vp[16],const float previous[16],
         }
     }
     r->vkCmdEndRenderPass(r->cmd);
-    if (readback) {
+    if (readback || final) {
         VkBufferImageCopy region={.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},
             .imageExtent={r->extent.width,r->extent.height,1}};
-        r->vkCmdCopyImageToBuffer(r->cmd,r->color.handle,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,r->pixels.handle,1,&region);
+        r->vkCmdCopyImageToBuffer(r->cmd,r->color.handle,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                  final?final:r->pixels.handle,1,&region);
         VkMemoryBarrier barrier={TYPE(MEMORY_BARRIER),.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT,
-            .dstAccessMask=VK_ACCESS_HOST_READ_BIT};
-        r->vkCmdPipelineBarrier(r->cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
+            .dstAccessMask=VK_ACCESS_HOST_READ_BIT|(final?VK_ACCESS_SHADER_READ_BIT:0)};
+        r->vkCmdPipelineBarrier(r->cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_HOST_BIT|(final?VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT:0),
             0,1,&barrier,0,NULL,0,NULL);
+        if (final) {
+            if (r->vkEndCommandBuffer(r->cmd)) { *error="final color commands"; return 0; }
+            *error=NULL;
+            return 1;
+        }
     }
 #ifdef SP_EMBEDDED
     if (out && !readback) {
@@ -865,14 +890,26 @@ static int draw(sp_renderer *r,const float vp[16],const float previous[16],
 const uint32_t *sp_draw_inputs(sp_renderer *r,const float vp[16],const float previous[16],
                                float jitter_x,float jitter_y,sp_inputs *out,const char **error)
 {
-    return draw(r,vp,previous,jitter_x,jitter_y,out,1,error) ? r->pixels.map : NULL;
+    return draw(r,vp,previous,jitter_x,jitter_y,out,1,VK_NULL_HANDLE,error) ? r->pixels.map : NULL;
 }
 
 int sp_draw_gpu(sp_renderer *r,const float vp[16],const float previous[16],
                 float jitter_x,float jitter_y,sp_inputs *out,const char **error)
 {
-    return draw(r,vp,previous,jitter_x,jitter_y,out,0,error);
+    return draw(r,vp,previous,jitter_x,jitter_y,out,0,VK_NULL_HANDLE,error);
 }
+
+#ifdef LAB_VIEWER
+VkCommandBuffer sp_record_final(sp_renderer *r,const float vp[16],VkBuffer dst,
+                                VkDeviceSize bytes,const char **error)
+{
+    if (!r || !dst || bytes<(VkDeviceSize)r->extent.width*r->extent.height*4) {
+        *error="final color destination";
+        return VK_NULL_HANDLE;
+    }
+    return draw(r,vp,vp,0,0,NULL,0,dst,error)?r->cmd:VK_NULL_HANDLE;
+}
+#endif
 
 #ifdef SP_RENDER_TEST
 /* Copy a single pixel per attachment over the no-longer-needed SDR readback. */
