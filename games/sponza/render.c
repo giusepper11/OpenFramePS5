@@ -1,5 +1,8 @@
 /* Synchronous offscreen baseline shared between PS5 RADV and host Vulkan. */
 #include "render.h"
+#ifdef LAB_LIVE41
+#include "../present/ogm/ogm.h"
+#endif
 #ifdef OF_ENABLE_RADV
 #include <openframe/fsr31.h>
 #endif
@@ -842,6 +845,9 @@ static int draw(sp_renderer *r,const float vp[16],const float previous[16],
         }
     }
     r->vkCmdEndRenderPass(r->cmd);
+#ifdef LAB_LIVE41
+    if (final) return 1; /* sp_record_live appends the transfer before ending cmd. */
+#endif
     if (readback || final) {
         VkBufferImageCopy region={.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},
             .imageExtent={r->extent.width,r->extent.height,1}};
@@ -900,6 +906,25 @@ int sp_draw_gpu(sp_renderer *r,const float vp[16],const float previous[16],
 }
 
 #ifdef LAB_VIEWER
+#ifdef LAB_LIVE41
+VkCommandBuffer sp_record_live(sp_renderer *r,const float vp[16],
+                               const struct final_surface *dst,const char **error)
+{
+    *error="live final color";
+    if (!r || !ngp_usable(dst,r->device) ||
+        !draw(r,vp,vp,0,0,NULL,0,dst->resource->buffer,error)) return VK_NULL_HANDLE;
+    const ogm_adapter adapter={r->device,r->vkCmdCopyImageToBuffer,r->vkCmdPipelineBarrier};
+    const ogm_image color={r->device,r->color.handle,{r->extent.width,r->extent.height,1},
+        VK_FORMAT_B8G8R8A8_SRGB,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_SAMPLE_COUNT_1_BIT,dst->session,dst->sequence};
+    if (!ogm_publish(&adapter,r->cmd,&color,dst) || r->vkEndCommandBuffer(r->cmd)) {
+        *error="live final transfer";
+        return VK_NULL_HANDLE;
+    }
+    *error=NULL;
+    return r->cmd;
+}
+#else
 VkCommandBuffer sp_record_final(sp_renderer *r,const float vp[16],VkBuffer dst,
                                 VkDeviceSize bytes,const char **error)
 {
@@ -909,6 +934,7 @@ VkCommandBuffer sp_record_final(sp_renderer *r,const float vp[16],VkBuffer dst,
     }
     return draw(r,vp,vp,0,0,NULL,0,dst,error)?r->cmd:VK_NULL_HANDLE;
 }
+#endif
 #endif
 
 #ifdef SP_RENDER_TEST

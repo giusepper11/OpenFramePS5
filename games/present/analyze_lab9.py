@@ -127,7 +127,10 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     visual = version in (33, 40)
     replay = version == 32 or visual
     scores = []
-    if replay:
+    if version == 41:
+        kind = "live OGM X2"
+        version = 29  # Live Sponza uses the same deadline sweep and confirmations.
+    elif replay:
         kind = "OGM X2" if version == 40 else "visual X2" if visual else "SDR replay X2"
         version = 30
     elif version == 31:
@@ -508,7 +511,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 
 if __name__ == "__main__":
     try:
-        versions = sorted([*PLANS, 31, 32, 33, 40])
+        versions = sorted([*PLANS, 31, 32, 33, 40, 41])
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in versions],
                 "usage: analyze_lab9.py [" + "|".join(f"--lab{v}" for v in versions) + "]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)

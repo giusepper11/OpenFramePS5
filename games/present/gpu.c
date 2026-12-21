@@ -1,5 +1,8 @@
 #define VK_NO_PROTOTYPES
 #include "gpu.h"
+#ifdef LAB_LIVE41
+#include "ogm/ogm.h"
+#endif
 #if defined(LAB_OGM40) && defined(LAB_NGP)
 #include "ogm/ogm.h"
 static ogm_adapter adapter40;
@@ -569,6 +572,8 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
                                     v->width,v->height,v->pitch,v->session,v->sequence,v->ready};
         }
         CHECK(of_vk_generation_record(&generation,&adapter,cmd,input,input+1,&target));
+#elif defined(LAB_LIVE41)
+        CHECK(ogm_imported(&generation,gpu.c.device,cmd,a,b,&resources[2]));
 #elif defined(LAB_OGM40)
         ogm_image final=replay_image(cmd,b);
         CHECK(ogm_record(&generation,&adapter40,cmd,a,b,&final,&resources[2]));
@@ -686,7 +691,21 @@ int gpu_source(unsigned scene,unsigned id)
         return dispatch(&gpu.producer,&gpu.pass,slots,source_width);
     }
 #endif
+#ifdef LAB_LIVE41
+#ifdef BR_PRODUCER
+    static uint64_t producer_session;
+    if (!id) ++producer_session;
+    const struct final_surface slot={gpu.c.device,&gpu.history[id%2],producer_session,id,
+        LAB_W,LAB_H,LAB_W*4,VK_FORMAT_B8G8R8A8_SRGB,1};
+    VkCommandBuffer cmd=viewer_frame(scene,id,&slot);
+#else
+    /* A missing producer must not fall back to a local renderer. */
+    return __LINE__;
+#endif
+#else
     VkCommandBuffer cmd=viewer_frame(scene,id,gpu.history[id%2].buffer,BYTES);
+#endif
+#if !defined(LAB_LIVE41) || defined(BR_PRODUCER)
     CHECK(cmd);
     int rc=submit_and_wait(cmd,&gpu.producer);
 #ifdef LAB_NGP
@@ -694,6 +713,7 @@ int gpu_source(unsigned scene,unsigned id)
         gpu.session,id,LAB_W,LAB_H,LAB_W*4,VK_FORMAT_B8G8R8A8_SRGB,1};
 #endif
     return rc;
+#endif
 #else
     const struct radv_resource resources[]={gpu.history[id%2],gpu.clock};
     return dispatch(&gpu.producer,gpu.scene+scene,resources,id);

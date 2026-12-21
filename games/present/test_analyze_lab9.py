@@ -186,6 +186,10 @@ class Lab9(unittest.TestCase):
         log = "".join("[PresentLab] " + line + "\n" for line in fixture(29)).replace(
             "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")
         _, rows = analyze(log.splitlines(), version=29)
+        live = log.replace("build=29", "build=41").replace("X2 latency", "live OGM X2")
+        self.assertEqual(analyze(live.splitlines(), version=41)[1], rows)
+        with self.assertRaises(ValueError):
+            analyze(log.splitlines(), version=41)
         self.assertEqual([r["feedback"] for r in rows], [0]*8+[1, 1])
         for old, new in (("feedback=1", "feedback=0"), ("prime_late=0", "prime_late=1"),
                          ("high=20000 changes=8", "high=20500 changes=8"),

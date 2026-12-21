@@ -1,7 +1,7 @@
 #include "ogm.h"
 #include <assert.h>
 
-static unsigned step;
+static unsigned step,publish;
 static VKAPI_ATTR void VKAPI_CALL copy_image(VkCommandBuffer cmd,VkImage image,
     VkImageLayout layout,VkBuffer buffer,uint32_t count,const VkBufferImageCopy *r)
 {
@@ -14,9 +14,11 @@ static VKAPI_ATTR void VKAPI_CALL barrier(VkCommandBuffer cmd,VkPipelineStageFla
     VkPipelineStageFlags dst,VkDependencyFlags flags,uint32_t n,const VkMemoryBarrier *m,
     uint32_t nb,const VkBufferMemoryBarrier *b,uint32_t ni,const VkImageMemoryBarrier *i)
 {
-    assert(cmd && src==VK_PIPELINE_STAGE_TRANSFER_BIT && dst==VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    assert(cmd && src==VK_PIPELINE_STAGE_TRANSFER_BIT &&
+           dst==(publish?VK_PIPELINE_STAGE_HOST_BIT:VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
     assert(!flags && n==1 && !nb && !b && !ni && !i && step++==1);
-    assert(m->srcAccessMask==VK_ACCESS_TRANSFER_WRITE_BIT && m->dstAccessMask==VK_ACCESS_SHADER_READ_BIT);
+    assert(m->srcAccessMask==VK_ACCESS_TRANSFER_WRITE_BIT &&
+           m->dstAccessMask==(publish?VK_ACCESS_HOST_READ_BIT:VK_ACCESS_SHADER_READ_BIT));
 }
 
 static int ok(void *u) { return !u; }
@@ -76,7 +78,11 @@ int main(void)
     a.sequence=1;
     image.sequence=b.sequence=2;
     step=0;
-    assert(ogm_record(&g,&adapter,cmd,&a,&b,&image,r+2));
+    publish=1;
+    assert(ogm_publish(&adapter,cmd,&image,&b) && step==2);
+    assert(!ogm_imported(&g,VK_NULL_HANDLE,cmd,&a,&b,r+2));
+    assert(!ogm_imported(&g,device,cmd,&a,&b,r+1));
+    assert(ogm_imported(&g,device,cmd,&a,&b,r+2) && step==3);
     assert(!of_generation_finish(&g,0) && g.stage==OF_GEN_UNSEEDED);
     assert(!ogm_presented(&g,7,2,1,7000,16683,16683,&delay));
     assert(of_generation_close(&g));

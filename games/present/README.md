@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Lab 41](ogm/live41.md) feeds live Sponza render targets to LSFG 4.0 X2
+through the middleware on two Vulkan devices.
+
 [Labs 35–40](ogm/README.md) adapt a renderer-owned Vulkan image to the
 X2 presenter and measure 180 LSFG 4.0 midpoints on PS5 using replay.
 

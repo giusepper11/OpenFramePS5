@@ -4,7 +4,7 @@
 #include "bridge.h"
 #endif
 #include "gpu.h"
-#ifdef LAB_OGM40
+#if defined(LAB_OGM40) || defined(LAB_LIVE41)
 #include "ogm/ogm.h"
 #endif
 #include "handoff.h"
@@ -410,7 +410,7 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (!i) {
             if (!of_generation_seed(stream,phases[phase].automatic?OF_PACING_ADAPTIVE:OF_PACING_FIXED,
                                     gpu_session(),0)) return 0;
-#ifdef LAB_OGM40
+#if defined(LAB_OGM40) || defined(LAB_LIVE41)
         } else {
             if (!ogm_presented(stream,gpu_session(),f.b,f.kind==MID,(unsigned)(finished-begin),
                                i>1?m->interval[i-2]:0,shown-m->previous,&offset)) return 0;
@@ -694,7 +694,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_OGM40
+#ifdef LAB_LIVE41
+    LOG("build=41 SPONZA LSFG 4.0 dual Vulkan live OGM X2\n");
+#elif defined(LAB_OGM40)
     LOG("build=40 CAPTURE LSFG 4.0 dual Vulkan OGM X2\n");
 #elif defined(LAB_VISUAL33)
     LOG("build=33 CAPTURE LSFG 4.0 dual Vulkan visual X2\n");

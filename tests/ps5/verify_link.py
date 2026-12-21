@@ -1,4 +1,5 @@
 """Check the PS5 probe's static entry points and dynamic dependencies."""
+import os
 import re
 import subprocess
 import sys
@@ -50,7 +51,14 @@ required = ("lab_plan", "gpu_source", "lab_confirm", "lab_check", "producer_star
             "gpu_render", "radv_CreateComputePipelines", "vk_common_CmdDispatch") if present else (
                 scene if sponza else probe)
 if lab_viewer:
-    required += ("sp_create", "sp_load", "sp_record_final", "viewer_frame", "radv_CreateGraphicsPipelines")
+    required += ("sp_create", "sp_load", "viewer_frame", "radv_CreateGraphicsPipelines")
+    if os.environ.get("OF_SURFACE41") == "1":
+        require(sys.argv[3] == "lab-sponza", "Live OGM requires Sponza")
+        required += ("sp_record_live", "ngp_record")
+        require(not {"sp_record_final", "replay_load"}.intersection(code),
+                "Unexpected legacy or replay source in live OGM")
+    else:
+        required += ("sp_record_final",)
     require(not {"sp_effects_run_ex", "fg_record_frame", "of_fg_record"}.intersection(code),
             "Unexpected embedded interpolation backend")
 for symbol in common + required:

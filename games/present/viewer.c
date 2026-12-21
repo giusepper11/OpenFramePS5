@@ -50,7 +50,11 @@ int viewer_open(of_fsr_radv_device *device)
     return sp_device(renderer,device);
 }
 
+#ifdef LAB_LIVE41
+VkCommandBuffer viewer_frame(unsigned scene,unsigned id,const struct final_surface *dst)
+#else
 VkCommandBuffer viewer_frame(unsigned scene,unsigned id,VkBuffer destination,VkDeviceSize bytes)
+#endif
 {
     /* Replay the same trajectory from scratch for each schedule. */
     sp_camera camera={.tour=1};
@@ -89,7 +93,11 @@ VkCommandBuffer viewer_frame(unsigned scene,unsigned id,VkBuffer destination,VkD
     sp_objects(renderer,1,camera.pose,camera.elapsed,camera.elapsed);
 #endif
     const char *error=NULL;
+#ifdef LAB_LIVE41
+    return sp_record_live(renderer,vp,dst,&error);
+#else
     return sp_record_final(renderer,vp,destination,bytes,&error);
+#endif
 }
 
 void viewer_close(void)

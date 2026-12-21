@@ -30,10 +30,17 @@ typedef struct {
 struct of_fsr_radv_device;
 int sp_device(sp_renderer *, struct of_fsr_radv_device *);
 #ifdef LAB_VIEWER
+#ifdef LAB_LIVE41
+/* Record a finished attachment into a producer-owned shared slot. */
+struct final_surface;
+VkCommandBuffer sp_record_live(sp_renderer *,const float vp[16],
+                               const struct final_surface *,const char **error);
+#else
 /* Record a tightly packed copy of attachment zero. Submit and retire this
  * command buffer before another draw, resize or renderer destruction. */
 VkCommandBuffer sp_record_final(sp_renderer *,const float vp[16],VkBuffer dst,
                                 VkDeviceSize bytes,const char **error);
+#endif
 #endif
 
 /* One synchronous renderer. Input data can be released after creation.
