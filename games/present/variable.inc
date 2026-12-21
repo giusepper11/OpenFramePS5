@@ -5,7 +5,8 @@ static void rate_summary(const metrics *m,const producer *p)
         unsigned base=window*RATE_PAIRS,histogram[5]={0},duration=0,spaced=0;
         unsigned streak=0,recovery=0;
         uint32_t real[RATE_PAIRS],mid[RATE_PAIRS];
-        for (unsigned j=0;j<RATE_PAIRS;j++) {
+        unsigned count=phases[phase].pairs<RATE_PAIRS?phases[phase].pairs:RATE_PAIRS;
+        for (unsigned j=0;j<count;j++) {
             unsigned k=base+j;
             real[j]=m->age[k]+p->render[k+1];
             mid[j]=m->source[k]+p->render[k+1];
@@ -17,11 +18,11 @@ static void rate_summary(const metrics *m,const producer *p)
             streak=a<=25025 && b<=25025?streak+1:0;
             if (!recovery && streak==10) recovery=j+2-streak;
         }
-        /* Publication rate over the 59 internal gaps omits the transition. */
-        uint64_t span=p->produced[base+RATE_PAIRS]-p->produced[base+1];
+        /* Internal gaps omit the transition. */
+        uint64_t span=p->produced[base+count]-p->produced[base+1];
         LOG("rate phase=%u window=%u target=%u duration=%u span=%llu one=%u two=%u three=%u longer=%u spaced=%u recovery=%u first=%u endpoint=%u\n",
             phase,window,rate_target(base+1),duration,(unsigned long long)span,
             histogram[1],histogram[2],histogram[3],histogram[4],spaced,recovery,
-            lab_percentile(mid,RATE_PAIRS,95),lab_percentile(real,RATE_PAIRS,95));
+            lab_percentile(mid,count,95),lab_percentile(real,count,95));
     }
 }

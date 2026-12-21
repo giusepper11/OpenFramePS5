@@ -124,9 +124,11 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     if version is None:
         version = 11 if lab11 else 10 if lab10 else 9
     build = take(f"build={version} ")
-    replay = version == 32
+    visual = version == 33
+    replay = version in (32, 33)
+    scores = []
     if replay:
-        kind = "SDR replay X2"
+        kind = "visual X2" if visual else "SDR replay X2"
         version = 30
     elif version == 31:
         kind = "UHD fixture X2"
@@ -153,6 +155,8 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     rows = []
     flips = 0
     plan = [(2, 60, 0, 0, 0, 0, 0, 33)] * 2 if replay else PLANS[version]
+    if visual:
+        plan += [(2, 30, 0, 0, 0, 0, 0, 33)] * 2
     targets = (30,) if replay else (30, 25, 30, 20, 30, 15, 30)
     sizes = {33 if version >= 16 else 50: mem["graph"]}
     real_grids, mid_grids = {}, {}
@@ -177,19 +181,45 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             require(0 < profile["bytes"] == sizes.setdefault(flow, profile["bytes"]), "graph size drift")
             start.update(profile)
         if version == 30:
+            size = pairs if replay else 60
+            gaps = size - 1
             for window, target in enumerate(targets):
                 r = fields("rate", "phase window target duration span one two three longer "
                            "spaced recovery first endpoint")
                 require((r["phase"], r["window"], r["target"]) == (index, window, target)
-                        and r["one"] + r["two"] + r["three"] + r["longer"] == 120,
+                        and r["one"] + r["two"] + r["three"] + r["longer"] == size*2,
                         "invalid variable-rate window")
-                require(r["duration"] and r["span"] and r["spaced"] <= index * 60
-                        and r["recovery"] <= 51 and 0 < r["first"] <= r["endpoint"],
+                require(r["duration"] and r["span"] and r["spaced"] <= (size if index else 0)
+                        and r["recovery"] <= size-9 and 0 < r["first"] <= r["endpoint"],
                         "invalid variable-rate measurements")
-                require(abs(r["span"] * target - 59 * 1001000) < 59 * 100100,
+                require(abs(r["span"] * target - gaps * 1001000) < gaps * 100100,
                         "source clock outside test range")
-                r.update(source_fps=f'{59e6/r["span"]:.3f}', fps=f'{120e6/r["duration"]:.3f}')
+                r.update(source_fps=f'{gaps*1e6/r["span"]:.3f}', fps=f'{2*size*1e6/r["duration"]:.3f}')
                 rates.append(r)
+        if visual:
+            regions = [0] if index < 2 else [1, 2, 3]
+            if index % 2:
+                regions += [4, 5]
+            for region in regions:
+                v = fields("visual", "phase region frames samples error blend large blend_large")
+                n = v["samples"]
+                limit = pairs * {4: 26*7, 5: 38*22}.get(region, 32400)
+                require((v["phase"], v["region"], v["frames"]) == (index, region, pairs)
+                        and 0 < n <= limit, "invalid visual coverage")
+                if index < 2:
+                    require(not v["blend"] and not v["blend_large"], "unexpected reference")
+                elif region in (1, 4, 5):
+                    require(n == limit, "incomplete reference grid")
+                for key, tail in (("error", "large"), ("blend", "blend_large")):
+                    k = v[tail]
+                    require(k <= n and 73*k <= v[key] <= 765*k + 72*(n-k), "invalid error totals")
+                scores.append(dict(phase=index, clip=("outdoor", "garage")[index % 2],
+                                   measure="deviation" if index < 2 else "holdout",
+                                   region=("stable", "all", "motion", "edge", "bars", "map")[region],
+                                   frames=pairs, samples=n, mae=f'{v["error"]/(3*n):.4f}',
+                                   blend_mae=f'{v["blend"]/(3*n):.4f}' if index >= 2 else "",
+                                   large_pct=f'{100*v["large"]/n:.4f}',
+                                   blend_large_pct=f'{100*v["blend_large"]/n:.4f}' if index >= 2 else ""))
         if version in (29, 30):
             deadline = fields("deadline", "phase feedback wake95 queue05 prime_late")
             require(deadline["phase"] == index and deadline["feedback"] == int(not settings[1])
@@ -432,10 +462,16 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         if version == 30:
             current = rates[-len(targets):]
             require(sum(r["duration"] for r in current) == result["us"]
-                    and sum(120-r["one"] for r in current) == result["late"]
+                    and sum(size*2-r["one"] for r in current) == result["late"]
                     and not work["blocked"], "inconsistent variable-rate totals")
         if replay:
             require(not index or rows[-1]["real_sig"] != work["real_sig"], "repeated replay endpoint")
+            if visual:
+                if index >= 2:
+                    require(rows[index-2]["real_sig"] == work["real_sig"], "different clip endpoint")
+                for score in scores[-len(regions):]:
+                    score.update(fps=rates[-1]["fps"], late=result["late"], mid95=work["mid95"],
+                                 real_sig=work["real_sig"], mid_sig=work["mid_sig"])
             rates[-1].update({key: work[key] for key in
                               ("changed", "distinct", "mid95", "real_sig", "mid_sig")})
         elif version in (14, 29, 30):
@@ -465,12 +501,14 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         require(len({q["ref_sig"] for q, _ in references.values()}) == expected,
                 "missing reference diversity")
         return mem, fractions
+    if visual:
+        return mem, scores
     return mem, rates if version == 30 else rows
 
 
 if __name__ == "__main__":
     try:
-        versions = sorted([*PLANS, 31, 32])
+        versions = sorted([*PLANS, 31, 32, 33])
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in versions],
                 "usage: analyze_lab9.py [" + "|".join(f"--lab{v}" for v in versions) + "]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)

@@ -4,7 +4,13 @@
 #define LAB_MEMORY_KEY "renderer"
 static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard; } phases[]={
     {PACED,RATE_TOTAL,0,0,0,33,0,0},
+#ifdef LAB_VISUAL33
+    {PACED,RATE_TOTAL,0,0,0,33,0,0},
+    {PACED,RATE_TOTAL/2,0,0,0,33,0,0},
+    {PACED,RATE_TOTAL/2,0,0,0,33,0,0}
+#else
     {PACED,RATE_TOTAL,0,0,0,33,0,0}
+#endif
 };
 #elif defined(LAB_DEADLINE29)
 #include "deadline.h"

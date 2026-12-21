@@ -146,6 +146,9 @@ typedef struct {
     uint32_t cost[3][LAB_PAIRS];
 #endif
     unsigned distinct,mid_signature;
+#ifdef LAB_VISUAL33
+    visual33_stats visual;
+#endif
     uint32_t mid_time[LAB_PAIRS];
 #endif
     uint64_t start, previous;
@@ -300,6 +303,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (f.kind==MID) {
             m->mid_time[m->counts[MID]]=(uint32_t)(finished-begin);
             m->mid_signature=lab_signature(out);
+#ifdef LAB_VISUAL33
+            if (!visual33_score(&m->visual,f.b,out,m->mid_signature)) {
+                LOG("visual readback mismatch id=%u\n",f.b);
+                return 0;
+            }
+#endif
 #ifdef LAB_MULTI26
 #ifdef LAB_REFERENCE27
             if (!fraction_score(&m->quality27[part-1],f.b,part,out,m->mid_signature)) return 0;
@@ -611,8 +620,16 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         if (p.error) { LOG("source failed line=%d\n",p.error); return 0; }
         if (result!=1) return result;
 #ifdef LAB_VARIABLE30
-        if (m.counts[REAL]!=RATE_TOTAL || m.counts[MID]!=RATE_TOTAL) return 0;
+        if (m.counts[REAL]!=phases[phase].pairs || m.counts[MID]!=phases[phase].pairs) return 0;
         rate_summary(&m,&p);
+#ifdef LAB_VISUAL33
+        if (m.visual.frames!=phases[phase].pairs) return 0;
+        for (unsigned i=0;i<V33_COUNT;i++) {
+            const visual33_region *q=m.visual.regions+i;
+            if (q->samples) LOG("visual phase=%u region=%u frames=%u samples=%u error=%u blend=%u large=%u blend_large=%u\n",
+                phase,i,m.visual.frames,q->samples,q->error,q->blend,q->large,q->blend_large);
+        }
+#endif
 #endif
         summary(&m,&s,s.shown-1,&p);
 #ifdef LAB_MULTI26
@@ -666,7 +683,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_REPLAY32
+#ifdef LAB_VISUAL33
+    LOG("build=33 CAPTURE LSFG 4.0 dual Vulkan visual X2\n");
+#elif defined(LAB_REPLAY32)
     LOG("build=32 CAPTURE LSFG 4.0 dual Vulkan SDR replay X2\n");
 #elif defined(LAB_UHD31)
     LOG("build=31 SPONZA LSFG 4.0 dual Vulkan UHD fixture X2\n");

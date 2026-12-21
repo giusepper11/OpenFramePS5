@@ -39,10 +39,39 @@ static int connected;
 static uint32_t *images;
 static unsigned grids32[RATE_TOTAL+1];
 
-unsigned replay_grid(unsigned id) { return grids32[id]; }
+static unsigned replay_step=1;
+unsigned replay_grid(unsigned id) { return grids32[id*replay_step]; }
+
+#ifdef LAB_VISUAL33
+#include "../../display_pattern.h"
+static unsigned garage;
+int visual33_score(visual33_stats *s,unsigned id,const uint32_t *out,unsigned sig)
+{
+    if (id!=s->frames+1 || id>RATE_TOTAL/replay_step) return 0;
+    unsigned hash=2166136261u;
+    for (unsigned y=90;y<LAB_H;y+=180) for (unsigned x=120;x<LAB_W;x+=240)
+        hash=(hash^out[display_tile(x,y,LAB_COLS)])*16777619u;
+    if (hash!=sig) return 0;
+    const uint32_t *a=images+(id-1)*replay_step*LAB_W*LAB_H;
+    const uint32_t *b=a+replay_step*LAB_W*LAB_H;
+    for (unsigned y=4;y<LAB_H;y+=8) for (unsigned x=4;x<LAB_W;x+=8) {
+        unsigned i=y*LAB_W+x;
+        visual33_sample(s,garage,x,y,a[i],b[i],out[display_tile(x,y,LAB_COLS)],
+                        replay_step==2?a+LAB_W*LAB_H+i:NULL);
+    }
+    s->frames++;
+    return 1;
+}
+#endif
 
 int replay_load(unsigned clip)
 {
+#ifdef LAB_VISUAL33
+    if (clip>3) return 0;
+    replay_step=clip>=2?2:1;
+    clip%=2;
+    garage=clip;
+#endif
     if (clip>1) return 0;
 #ifdef LAB_HOST
     const char *path=getenv(clip?"OF_CLIP1":"OF_CLIP0");
@@ -226,8 +255,8 @@ int bridge_receive(unsigned id,void *target)
 #ifdef LAB_BENCH9
     if (id>=expected) return 0;
 #ifdef LAB_REPLAY32
-    if (!images || id>RATE_TOTAL) return 0;
-    memcpy(target,images+id*LAB_W*LAB_H,BR_BYTES);
+    if (!images || id>RATE_TOTAL/replay_step) return 0;
+    memcpy(target,images+id*replay_step*LAB_W*LAB_H,BR_BYTES);
     __asm__ volatile("mfence" ::: "memory");
     ++next_frame;
     return 1;

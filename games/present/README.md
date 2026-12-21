@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 33](surface33.md) measures X2 stability and reconstruction
+error against held-out frames from both GTA VI captures.
+
 [Surface Lab 32](surface32.md) replays two private GTA VI captures
 through LSFG 4.0 X2 and checks every displayed source grid.
 

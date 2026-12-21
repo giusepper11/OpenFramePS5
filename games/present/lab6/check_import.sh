@@ -9,6 +9,10 @@ trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out/games"
 cp -r "$here/.." "$out/games/present"
 variable=0
+if [[ ${2:-} == --bench33 ]]; then
+    export OF_SURFACE33=1
+    set -- "$1" --bench32
+fi
 if [[ ${2:-} == --bench32 ]]; then
     export OF_SURFACE32=1
     export OF_CLIP0="${OF_REPLAY_DIR:?use an absolute replay directory}/clip0.bgra"
@@ -47,6 +51,7 @@ if [[ ${2:-} == --bench1[0-9] || ${2:-} == --bench2[0359] ]]; then
         if ((variable)); then variant+=(-DLAB_VARIABLE30); fi
         if [[ ${OF_SURFACE31:-0} == 1 ]]; then variant+=(-DLAB_UHD31); fi
         if [[ ${OF_SURFACE32:-0} == 1 ]]; then variant+=(-DLAB_REPLAY32); fi
+        if [[ ${OF_SURFACE33:-0} == 1 ]]; then variant+=(-DLAB_VISUAL33); fi
         if [[ $2 == --bench29 ]]; then variant+=(-DLAB_DEADLINE29); fi
         if [[ $2 == --bench25 ]]; then variant+=(-DLAB_DISPLAY25); export OF_SURFACE25=1; fi
         if [[ $2 == --bench23 ]]; then

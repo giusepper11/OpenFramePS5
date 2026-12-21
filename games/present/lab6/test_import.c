@@ -11,6 +11,22 @@
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"line %d: %s\n",__LINE__,#x); return 1; } } while (0)
 static uint32_t reference[LAB_W*LAB_H];
+#ifdef LAB_VISUAL33
+static int preview(unsigned clip)
+{
+    const char *dir=getenv("OF_PREVIEW_DIR");
+    if (!dir) return 1;
+    char path[4096];
+    int n=snprintf(path,sizeof path,"%s/mid%u.bgra",dir,clip);
+    if (n<0 || (size_t)n>=sizeof path) return 0;
+    const uint32_t *pixels=ngp_pixels();
+    if (!pixels) return 0;
+    FILE *file=fopen(path,"wbx");
+    if (!file) return 0;
+    int ok=fwrite(pixels,BR_BYTES,1,file)==1;
+    return !fclose(file) && ok;
+}
+#endif
 
 int main(int argc,char **argv)
 {
@@ -42,7 +58,10 @@ int main(int argc,char **argv)
         CHECK(gpu_import_history(pages,BR_STRIDE));
     }
     CHECK(!gpu_attach(out,BR_STRIDE,2));
-#ifdef LAB_REPLAY32
+#ifdef LAB_VISUAL33
+    visual33_stats score={0};
+    CHECK(!replay_load(4) && replay_load(2));
+#elif defined(LAB_REPLAY32)
     CHECK(!replay_load(2) && replay_load(0));
 #endif
 #ifdef LAB_BENCH9
@@ -136,6 +155,13 @@ int main(int argc,char **argv)
 #endif
             lab_frame mid={.kind=MID,.a=id-1,.b=id,.slot=0};
             CHECK(!gpu_render(&mid) && lab_check(out,&mid,0) && lab_distinct());
+#ifdef LAB_VISUAL33
+            if (id==1) {
+                CHECK(!visual33_score(&score,id,out,gpu_summary()[0]^1));
+                CHECK(visual33_score(&score,id,out,gpu_summary()[0]));
+                CHECK(score.regions[V33_ALL].samples==32400 && preview(0));
+            }
+#endif
 #ifdef LAB_GEN20
             CHECK(of_generation_midpoint(stream,id,7000,16683,16683));
 #endif
@@ -176,7 +202,10 @@ int main(int argc,char **argv)
     CHECK(bridge_captured()==4 && bridge_ticks()==3);
     bridge_application(21);
 #endif
-#ifdef LAB_REPLAY32
+#ifdef LAB_VISUAL33
+    CHECK(replay_load(3));
+    memset(&score,0,sizeof score);
+#elif defined(LAB_REPLAY32)
     CHECK(replay_load(1));
 #endif
     CHECK(bridge_finish() && bridge_phase(LAB_PAIRS,1));
@@ -200,6 +229,11 @@ int main(int argc,char **argv)
         if (f.kind==MID) {
             linear=ngp_pixels();
             CHECK(linear && lab_distinct());
+#ifdef LAB_VISUAL33
+            CHECK(visual33_score(&score,f.b,pixels,gpu_summary()[0]));
+            CHECK(score.regions[V33_MAP].samples==f.b*38*22);
+            if (f.b==1) CHECK(preview(1));
+#endif
 #if defined(LAB_FLOW14) && !defined(LAB_INTEGRATED16)
             signatures[k]=lab_signature(pixels);
 #ifdef LAB_QUALITY15

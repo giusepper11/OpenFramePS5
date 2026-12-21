@@ -4,6 +4,10 @@
 enum { BR_STRIDE=10*1024*1024, BR_BYTES=LAB_W*LAB_H*4, BR_COUNT=LAB_PAIRS+1 };
 enum { LOCAL, SHARED_COPY, STREAM_COPY, IMPORTED };
 int bridge_connect(void);
+#ifdef LAB_VISUAL33
+#include "visual33.h"
+int visual33_score(visual33_stats *s,unsigned id,const uint32_t *out,unsigned sig);
+#endif
 #ifdef LAB_REPLAY32
 int replay_load(unsigned clip);
 unsigned replay_grid(unsigned id);
