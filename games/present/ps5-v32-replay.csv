@@ -1,0 +1,3 @@
+phase,window,target,duration,span,one,two,three,longer,spaced,recovery,first,endpoint,source_fps,fps,changed,distinct,mid95,real_sig,mid_sig
+0,0,30,2018682,1988278,119,1,0,0,0,2,16785,33467,29.674,59.445,60,60,7145,ec740881,48f57d3e
+1,0,30,2001999,1971537,120,0,0,0,0,1,16162,32846,29.926,59.940,60,60,7138,b52ecfa1,2e59ba5c

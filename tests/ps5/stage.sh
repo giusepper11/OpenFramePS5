@@ -61,6 +61,13 @@ elif [[ $profile != probe ]]; then
     cp "$scene" "$app/scene.bin"
     cmp "$scene" "$app/scene.bin"
     assets=("homebrew/$title/scene.bin")
+    if [[ $profile == lab-sponza && ${OF_SURFACE32:-0} == 1 ]]; then
+        for clip in clip0 clip1; do
+            cp "$OF_REPLAY_DIR/$clip.bgra" "$app/$clip.bgra"
+            cmp "$OF_REPLAY_DIR/$clip.bgra" "$app/$clip.bgra"
+            assets+=("homebrew/$title/$clip.bgra")
+        done
+    fi
     if [[ ${profile#lab-} == hangar ]]; then
         credit=Hangar
         cp "$amd/LICENSE.md" "$app/licenses/Hangar.md"

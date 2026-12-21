@@ -2,12 +2,16 @@
 #define PRESENT_VARIABLE_H
 #include <stdint.h>
 
+#ifdef LAB_REPLAY32
+enum { RATE_PAIRS=60, RATE_WINDOWS=1, RATE_TOTAL=RATE_PAIRS };
+#else
 enum { RATE_PAIRS=60, RATE_WINDOWS=7, RATE_TOTAL=RATE_PAIRS*RATE_WINDOWS };
+#endif
 
 /* One-based real sequence. Only the synthetic producer knows this plan. */
 static inline unsigned rate_target(unsigned id)
 {
-    static const unsigned rates[RATE_WINDOWS]={30,25,30,20,30,15,30};
+    static const unsigned rates[]={30,25,30,20,30,15,30};
     return id && id<=RATE_TOTAL?rates[(id-1)/RATE_PAIRS]:0;
 }
 

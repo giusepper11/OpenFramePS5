@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 32](surface32.md) replays two private GTA VI captures
+through LSFG 4.0 X2 and checks every displayed source grid.
+
 [Surface Lab 31](surface31.md) tests finished 4K SDR inputs to LSFG 4.0
 X2 with a Sponza fixture for the RAGE integration study.
 

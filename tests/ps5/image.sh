@@ -20,6 +20,7 @@ elif [[ $# == 2 && $2 == --lab-sponza ]]; then
         name=OpenFrame-Lab-Hangar-PPSA99321.exfat
     fi
     size=384M
+    if [[ ${OF_SURFACE32:-0} == 1 ]]; then size=1344M; fi
 elif [[ $# == 2 && $2 == --sponza ]]; then
     title=PPSA99318
     name=OpenFrame-Sponza-PPSA99318.exfat

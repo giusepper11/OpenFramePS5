@@ -42,6 +42,9 @@ int main(int argc,char **argv)
         CHECK(gpu_import_history(pages,BR_STRIDE));
     }
     CHECK(!gpu_attach(out,BR_STRIDE,2));
+#ifdef LAB_REPLAY32
+    CHECK(!replay_load(2) && replay_load(0));
+#endif
 #ifdef LAB_BENCH9
     CHECK(viewer_bytes(1)>=viewer_bytes(0) && viewer_bytes(0) && graph_bytes() && probe_bytes());
 #ifdef LAB_DISPLAY25
@@ -53,6 +56,9 @@ int main(int argc,char **argv)
         lab_frame real={.kind=REAL,.a=i,.b=i,.slot=i};
         CHECK(!gpu_render(&real));
         CHECK(lab_check((uint32_t *)((char *)out+i*BR_STRIDE),&real,0));
+#ifdef LAB_REPLAY32
+        CHECK(gpu_summary()[0]==replay_grid(i));
+#endif
     }
 #ifdef LAB_RECOVERY13
 #ifdef LAB_GEN20
@@ -170,6 +176,9 @@ int main(int argc,char **argv)
     CHECK(bridge_captured()==4 && bridge_ticks()==3);
     bridge_application(21);
 #endif
+#ifdef LAB_REPLAY32
+    CHECK(replay_load(1));
+#endif
     CHECK(bridge_finish() && bridge_phase(LAB_PAIRS,1));
 #if defined(LAB_LATENCY10) && !defined(LAB_FLOW14)
     viewer_lighting(1);
@@ -204,6 +213,9 @@ int main(int argc,char **argv)
             if (f.a) CHECK(memcmp(reference,pages+(f.a%2)*BR_STRIDE,sizeof reference));
 #endif
             memcpy(reference,pages+(f.a%2)*BR_STRIDE,sizeof reference);
+#ifdef LAB_REPLAY32
+            CHECK(gpu_summary()[0]==replay_grid(f.a));
+#endif
 #ifndef LAB_RENDERER8
             CHECK(reference[0]==(0xff290000u|f.a));
 #endif

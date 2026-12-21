@@ -32,6 +32,41 @@ enum { ALIGNMENT=2*1024*1024,
 static void *pages;
 static unsigned next_frame;
 static int connected;
+#ifdef LAB_REPLAY32
+#include <stdio.h>
+#include <string.h>
+#include "../variable.h"
+static uint32_t *images;
+static unsigned grids32[RATE_TOTAL+1];
+
+unsigned replay_grid(unsigned id) { return grids32[id]; }
+
+int replay_load(unsigned clip)
+{
+    if (clip>1) return 0;
+#ifdef LAB_HOST
+    const char *path=getenv(clip?"OF_CLIP1":"OF_CLIP0");
+#else
+    const char *path=clip?"/app0/clip1.bgra":"/app0/clip0.bgra";
+#endif
+    if (!images) images=malloc((RATE_TOTAL+1)*BR_BYTES);
+    if (!images || !path) return 0;
+    FILE *file=fopen(path,"rb");
+    if (!file) return 0;
+    unsigned char extra;
+    int ok=fread(images,BR_BYTES,RATE_TOTAL+1,file)==RATE_TOTAL+1 &&
+           fread(&extra,1,1,file)==0 && feof(file) && !ferror(file);
+    if (fclose(file) || !ok) return 0;
+    for (unsigned i=0;i<=RATE_TOTAL;i++) {
+        const uint32_t *src=images+i*LAB_W*LAB_H;
+        unsigned hash=2166136261u;
+        for (unsigned y=90;y<LAB_H;y+=180) for (unsigned x=120;x<LAB_W;x+=240)
+            hash=(hash^src[y*LAB_W+x])*16777619u;
+        grids32[i]=hash;
+    }
+    return 1;
+}
+#endif
 #ifdef LAB_CAPTURE23
 #include "../../drift-gate/live.h"
 #include <string.h>
@@ -190,6 +225,13 @@ int bridge_receive(unsigned id,void *target)
     int rc=0;
 #ifdef LAB_BENCH9
     if (id>=expected) return 0;
+#ifdef LAB_REPLAY32
+    if (!images || id>RATE_TOTAL) return 0;
+    memcpy(target,images+id*LAB_W*LAB_H,BR_BYTES);
+    __asm__ volatile("mfence" ::: "memory");
+    ++next_frame;
+    return 1;
+#endif
 #ifdef LAB_CAPTURE23
     if (application>=22) {
         uint64_t timestamp=application==23?capture_time():((uint64_t)id*1000000+29)/30;
@@ -261,6 +303,10 @@ int bridge_finish(void)
 
 void bridge_close(void)
 {
+#ifdef LAB_REPLAY32
+    free(images);
+    images=NULL;
+#endif
     orbit_close();
 #ifdef LAB_HOST
     free(pages);

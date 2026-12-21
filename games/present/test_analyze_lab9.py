@@ -3,7 +3,7 @@ import unittest
 from analyze_lab9 import PLANS, KINDS, analyze
 
 
-def fixture(version=9):
+def fixture(version=9, replay=False):
     kind = KINDS[version]
     yield f"build={version} HANGAR RT LSFG 4.0 dual Vulkan {kind}"
     yield f"surface={version} route={version} distinct_devices=1"
@@ -11,7 +11,7 @@ def fixture(version=9):
     yield "opening buffers=3 stride=10485760"
     yield "memory hangar=500 peak=800 graph=200 probe=16 shared=20971520 output=31457280"
     total = 0
-    plan = PLANS[version]
+    plan = [(2, 60, 0, 0, 0, 0, 0, 33)] * 2 if replay else PLANS[version]
     for phase, (mode, pairs, repeat, *settings) in enumerate(plan):
         mid = pairs if mode else 0
         yield f"begin phase={phase} mode={mode} pairs={pairs} repeat={repeat}"
@@ -37,7 +37,7 @@ def fixture(version=9):
         duration,late=dt*(pairs+mid),0
         if version == 30:
             duration=0
-            for window, target in enumerate((30, 25, 30, 20, 30, 15, 30)):
+            for window, target in enumerate((30,) if replay else (30, 25, 30, 20, 30, 15, 30)):
                 two,three={30:(0,0),25:(24,0),20:(60,0),15:(120,0) if phase else (0,60)}[target]
                 us=60*1001000//target
                 late+=two+three
@@ -73,7 +73,7 @@ def fixture(version=9):
                    f"real50=25000 real95=30000 real99=32000 first95={14000 if mode else 30000}")
         yield (f"result phase={phase} mode={mode} real={pairs} mid={mid} hold=0 us={duration if version == 30 else dt*(pairs+mid)} "
                f"late={late} dt95={dt} dt99={dt} max={dt} fallback=0")
-        grid = "abcd1234"
+        grid = "abcd1235" if replay and phase else "abcd1234"
         if version == 23 and 3 <= phase <= 6:
             grid = "559a76e2" if pairs == 300 else "99b2b76a"
         last = ("123456ab", "abcdef12", "11112222")[phase % 3] if version in (26, 27) else "123456ab"
@@ -122,6 +122,17 @@ def fixture(version=9):
 
 
 class Lab9(unittest.TestCase):
+    def test_capture_replay(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(30, replay=True))
+        log = log.replace("build=30 HANGAR RT", "build=32 CAPTURE").replace(
+            "variable X2", "SDR replay X2").replace("hangar=", "renderer=")
+        _, rows = analyze(log.splitlines(), version=32)
+        self.assertEqual([r["distinct"] for r in rows], [60, 60])
+        for old, new in (("abcd1235", "abcd1234"), ("CAPTURE", "SPONZA"),
+                         ("distinct=60", "distinct=59"), ("confirmed=60", "confirmed=59")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new).splitlines(), version=32)
+
     def test_variable(self):
         log = "".join("[PresentLab] " + line + "\n" for line in fixture(30)).replace(
             "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")

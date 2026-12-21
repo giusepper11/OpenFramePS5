@@ -325,6 +325,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #ifdef LAB_VIEWER
         if (f.kind==REAL) {
             unsigned sig=lab_signature(out);
+#ifdef LAB_REPLAY32
+            if (sig!=replay_grid(f.b)) {
+                LOG("replay mismatch phase=%u id=%u\n",phase,f.b);
+                return 0;
+            }
+#endif
 #ifdef LAB_CAPTURE23
             if (phase>=3 && sig!=bridge_grid(f.b)) {
                 LOG("capture mismatch phase=%u id=%u\n",phase,f.b);
@@ -562,6 +568,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 #endif
         if (!fraction_begin(phases[phase].factor,step)) return 0;
 #endif
+#ifdef LAB_REPLAY32
+        if (!replay_load(phase)) { LOG("replay load failed phase=%u\n",phase); return 0; }
+#endif
         if (!bridge_phase(phases[phase].pairs,phases[phase].repeat)) return 0;
 #ifdef LAB_QUALITY15
         quality_begin(phases[phase].step);
@@ -657,7 +666,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_UHD31
+#ifdef LAB_REPLAY32
+    LOG("build=32 CAPTURE LSFG 4.0 dual Vulkan SDR replay X2\n");
+#elif defined(LAB_UHD31)
     LOG("build=31 SPONZA LSFG 4.0 dual Vulkan UHD fixture X2\n");
 #elif defined(LAB_VARIABLE30)
     LOG("build=30 SPONZA LSFG 4.0 dual Vulkan variable X2\n");

@@ -124,13 +124,19 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     if version is None:
         version = 11 if lab11 else 10 if lab10 else 9
     build = take(f"build={version} ")
-    if version == 31:
+    replay = version == 32
+    if replay:
+        kind = "SDR replay X2"
+        version = 30
+    elif version == 31:
         kind = "UHD fixture X2"
         version = 30  # Same producer route, schedule and display counters.
     else:
         kind = KINDS[version]
     scene = build.split(" LSFG ", 1)[0]
-    if version in (25, 26, 27, 28, 29, 30):
+    if replay:
+        require(scene == "CAPTURE", "missing replay input")
+    elif version in (25, 26, 27, 28, 29, 30):
         require(scene == "SPONZA", "unknown display source")
     elif version == 23:
         require(scene == "MIXED", "missing application switch")
@@ -146,7 +152,8 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             and mem["shared"] == 20 << 20 and mem["output"] == 30 << 20, "invalid memory")
     rows = []
     flips = 0
-    plan = PLANS[version]
+    plan = [(2, 60, 0, 0, 0, 0, 0, 33)] * 2 if replay else PLANS[version]
+    targets = (30,) if replay else (30, 25, 30, 20, 30, 15, 30)
     sizes = {33 if version >= 16 else 50: mem["graph"]}
     real_grids, mid_grids = {}, {}
     rates = []
@@ -170,7 +177,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             require(0 < profile["bytes"] == sizes.setdefault(flow, profile["bytes"]), "graph size drift")
             start.update(profile)
         if version == 30:
-            for window, target in enumerate((30, 25, 30, 20, 30, 15, 30)):
+            for window, target in enumerate(targets):
                 r = fields("rate", "phase window target duration span one two three longer "
                            "spaced recovery first endpoint")
                 require((r["phase"], r["window"], r["target"]) == (index, window, target)
@@ -423,10 +430,15 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     "invalid X2 timing")
             start["steady_late"] = result["late"] - start["prime_late"]
         if version == 30:
-            require(sum(r["duration"] for r in rates[-7:]) == result["us"]
-                    and sum(120-r["one"] for r in rates[-7:]) == result["late"]
+            current = rates[-len(targets):]
+            require(sum(r["duration"] for r in current) == result["us"]
+                    and sum(120-r["one"] for r in current) == result["late"]
                     and not work["blocked"], "inconsistent variable-rate totals")
-        if version in (14, 29, 30):
+        if replay:
+            require(not index or rows[-1]["real_sig"] != work["real_sig"], "repeated replay endpoint")
+            rates[-1].update({key: work[key] for key in
+                              ("changed", "distinct", "mid95", "real_sig", "mid_sig")})
+        elif version in (14, 29, 30):
             require(real_grids.setdefault(pairs, work["real_sig"]) == work["real_sig"],
                     "source grid changed")
             require(mid_grids.setdefault((pairs, flow), work["mid_sig"]) == work["mid_sig"],
@@ -458,7 +470,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 
 if __name__ == "__main__":
     try:
-        versions = sorted([*PLANS, 31])
+        versions = sorted([*PLANS, 31, 32])
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in versions],
                 "usage: analyze_lab9.py [" + "|".join(f"--lab{v}" for v in versions) + "]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)
