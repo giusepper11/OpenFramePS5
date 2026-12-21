@@ -1,4 +1,25 @@
-#ifdef LAB_PORTABLE17
+#ifdef LAB_DISPLAY25
+#include <openframe/display.h>
+#define LAB_MEMORY_KEY "renderer"
+/* Lab 24 uses fixed producer timing to isolate the Flow controller.
+ * Lab 25 pins Flow 33 to isolate input extent and flip divisor. */
+static const struct {
+    unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard,width,height,fps;
+} phases[]={
+    {PACED,120,1,0,7500,0,0,0,1920,1080,60},
+    {PACED,120,3,0,7500,0,0,0,1920,1080,60},
+    {PACED,120,3,0,7500,0,0,0,1920,1080,60},
+    {PACED,120,1,0,7500,0,0,0,1920,1080,60},
+    {PACED,120,1,0,7500,0,0,0,1920,1080,60},
+    {PACED,120,1,0,7500,0,0,0,1920,1080,60},
+    {PACED,120,1,0,7500,33,0,0,1280,720,30},
+    {PACED,120,1,0,7500,33,0,0,1280,720,60},
+    {PACED,120,1,0,7500,33,0,0,1600,900,30},
+    {PACED,120,1,0,7500,33,0,0,1600,900,60},
+    {PACED,120,1,0,7500,33,0,0,1920,1080,30},
+    {PACED,120,1,0,7500,33,0,0,1920,1080,60}
+};
+#elif defined(LAB_PORTABLE17)
 #define LAB_MEMORY_KEY "renderer"
 #ifdef SP_HANGAR
 #define LAB_LIGHT 3

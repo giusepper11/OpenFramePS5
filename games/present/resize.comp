@@ -1,0 +1,24 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Source { uint pixels[]; };
+layout(std430,binding=1) readonly buffer Size { uint width; };
+layout(std430,binding=2) writeonly buffer Target { uint outputPixels[]; };
+
+vec4 fetchColor(ivec2 p, ivec2 extent)
+{
+    p=clamp(p,ivec2(0),extent-1);
+    return unpackUnorm4x8(pixels[p.y*extent.x+p.x]);
+}
+
+void main()
+{
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (p.x>=1920 || p.y>=1080) return;
+    ivec2 extent=ivec2(width,width*9u/16u);
+    vec2 uv=(vec2(p)+0.5)*vec2(extent)/vec2(1920,1080)-0.5;
+    ivec2 q=ivec2(floor(uv));
+    vec2 w=fract(uv);
+    vec4 top=mix(fetchColor(q,extent),fetchColor(q+ivec2(1,0),extent),w.x);
+    vec4 bottom=mix(fetchColor(q+ivec2(0,1),extent),fetchColor(q+1,extent),w.x);
+    outputPixels[p.y*1920+p.x]=packUnorm4x8(mix(top,bottom,w.y));
+}

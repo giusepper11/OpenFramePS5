@@ -7,6 +7,12 @@
 #include <string.h>
 
 static sp_renderer *renderer;
+#ifdef LAB_DISPLAY25
+int viewer_extent(unsigned width,unsigned height)
+{
+    return sp_resize(renderer,width,height);
+}
+#endif
 #ifdef LAB_QUALITY15
 static unsigned sample_tick;
 void hangar_tick(unsigned tick) { sample_tick=tick; }

@@ -16,6 +16,7 @@ endfunction()
 function(verify prefix)
     file(GLOB_RECURSE paths LIST_DIRECTORIES FALSE RELATIVE "${prefix}" "${prefix}/*")
     set(expected
+        "include/openframe/display.h"
         "include/openframe/fsr31.h"
         "include/openframe/openframe.h"
         "include/openframe/generation.h"
@@ -36,7 +37,7 @@ function(verify prefix)
     same_file("${root}/LICENSE" "${prefix}/share/OpenFrame/LICENSE")
     same_file("${root}/docs/adapter.md" "${prefix}/share/OpenFrame/adapter.md")
     same_file("${root}/examples/adapter.c" "${prefix}/share/OpenFrame/examples/adapter.c")
-    foreach(header IN ITEMS fsr31.h openframe.h generation.h generation_vulkan.h interpolation.h pacing.h)
+    foreach(header IN ITEMS display.h fsr31.h openframe.h generation.h generation_vulkan.h interpolation.h pacing.h)
         same_file("${root}/include/openframe/${header}" "${prefix}/include/openframe/${header}")
     endforeach()
 endfunction()

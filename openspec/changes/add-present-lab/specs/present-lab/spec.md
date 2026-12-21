@@ -218,3 +218,35 @@ publication and keep the source independently runnable without Vulkan.
 - **WHEN** the producer requests a new application frame using the monotonic clock
 - **THEN** the game advances according to elapsed time and publishes its current image
 - **AND** the capture rejects duplicate timestamps or sequence numbers and checks the frame count against real confirmations
+
+### Requirement: Load-dependent Flow selection
+
+The selector SHALL use the sum of render and midpoint p95 times to
+select at most one step among Flow 25, 33 and 50 per completed window.
+
+#### Scenario: Budget thresholds
+
+- **WHEN** the sum reaches the budget or falls at least 2000 microseconds below it
+- **THEN** the next setting steps down or up respectively, saturating at the endpoints
+- **AND** intermediate costs retain the current setting
+
+#### Scenario: Invalid timing
+
+- **WHEN** a duration is zero, the budget is at most 2000 microseconds or the profile is unknown
+- **THEN** the selector returns zero without requesting a graph change
+
+### Requirement: Source sizes and presentation cadence
+
+The presenter SHALL support 1280×720, 1600×900 and 1920×1080 inputs at
+30 or 60 flips per second while retaining a 1920×1080 SDR output.
+
+#### Scenario: Switching modes
+
+- **WHEN** the current phase retires and a supported input size is selected
+- **THEN** the source renderer changes its viewport and smaller frames are bilinearly scaled before interpolation
+- **AND** the next phase starts with fresh history and measures the confirmed flip cadence
+
+#### Scenario: Invalid mode
+
+- **WHEN** the caller supplies an unsupported size or target rate
+- **THEN** the display mode check rejects the request

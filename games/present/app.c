@@ -315,6 +315,13 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             if (now<m->previous+23000) sceKernelUsleep((unsigned)(m->previous+23000-now));
         }
 #endif
+#ifdef LAB_DISPLAY25
+        /* Keep half-rate work off the immediately following refresh. */
+        if (i && phases[phase].fps==30) {
+            uint64_t now=sceKernelGetProcessTime();
+            if (now<m->previous+22000) sceKernelUsleep((unsigned)(m->previous+22000-now));
+        }
+#endif
         uint64_t shown=0,submit=sceKernelGetProcessTime();
         unsigned previous=d->ownership.displayed;
         if (!handoff_queue(&d->ownership,f.slot,f.tag) ||
@@ -410,7 +417,11 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
                 m->source[f.b-1]=m->age[f.b-1];
                 ++m->direct_count;
             }
+#ifdef LAB_DISPLAY25
+            m->late+=m->interval[i-1]>25025u*(60/phases[phase].fps);
+#else
             m->late+=m->interval[i-1]>(m->recovery.direct?41708u:25025u);
+#endif
 #else
             m->late+=m->interval[i-1]>(s->mode==DIRECT?41708u:25025u);
 #endif
@@ -420,7 +431,11 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #ifdef LAB_RECOVERY13
         after_mid=f.kind==MID;
         if (!after_mid) {
+#ifdef LAB_DISPLAY25
+            if (i && shown-m->last_real>41708u*(60/phases[phase].fps)) ++m->real_late;
+#else
             if (i && shown-m->last_real>41708) ++m->real_late;
+#endif
             m->last_real=shown;
             if (f.b==phases[phase].pairs) return 1;
         }
@@ -437,12 +452,23 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
     LOG("memory " LAB_MEMORY_KEY "=%llu peak=%llu graph=%llu probe=%llu shared=%u output=%u\n",
         (unsigned long long)viewer_bytes(0),(unsigned long long)viewer_bytes(1),
         (unsigned long long)graph_bytes(),(unsigned long long)probe_bytes(),2*BR_STRIDE,n*STRIDE);
+#ifdef LAB_DISPLAY25
+    unsigned selected=33,rate=60;
+    const unsigned budget=13500;
+#endif
     for (phase=0;phase<sizeof phases/sizeof phases[0];phase++) {
         unsigned scene=0,mode=phases[phase].mode;
 #ifdef LAB_GPU19
         uint64_t completed=gpu_completed(),seeded=gpu_seeded();
 #endif
-#ifdef LAB_FLOW14
+#ifdef LAB_DISPLAY25
+        unsigned flow=phases[phase].flow?phases[phase].flow:selected;
+        unsigned w=phases[phase].width,h=phases[phase].height,fps=phases[phase].fps;
+        if (d->pending || !of_display_supported(w,h,fps) || !bridge_extent(w,h) ||
+            !ngp_flow(flow)) { LOG("mode failed phase=%u\n",phase); return 0; }
+        if (rate!=fps && !checked("cadence",sceVideoOutSetFlipRate(d->video,fps==30))) return 0;
+        rate=fps;
+#elif defined(LAB_FLOW14)
         if (!ngp_flow(phases[phase].flow)) { LOG("graph switch failed phase=%u\n",phase); return 0; }
 #endif
 #ifdef LAB_CAPTURE23
@@ -459,7 +485,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         lab_session s={.buffers=n,.mode=mode,.first_slot=slot,.first_tag=1+phase*(LAB_SAMPLES+1)};
         LOG("begin phase=%u mode=%u pairs=%u repeat=%u\n",phase,mode,
             phases[phase].pairs,phases[phase].repeat);
-#ifdef LAB_FLOW14
+#ifdef LAB_DISPLAY25
+        LOG("profile phase=%u flow=%u bytes=%llu\n",phase,flow,(unsigned long long)graph_bytes());
+#elif defined(LAB_FLOW14)
         LOG("profile phase=%u flow=%u bytes=%llu\n",phase,phases[phase].flow,
             (unsigned long long)graph_bytes());
 #endif
@@ -500,6 +528,16 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         LOG("capture phase=%u lab=%u frames=%u verified=%u ticks=%u span=%llu\n",phase,lab,
             bridge_captured(),lab==21?0:m.counts[REAL]+1,bridge_ticks(),(unsigned long long)bridge_span());
 #endif
+#ifdef LAB_DISPLAY25
+        /* summary has sorted these timing arrays. */
+        unsigned sample=(phases[phase].pairs*95+99)/100;
+        if (m.counts[MID]!=phases[phase].pairs) return 0;
+        unsigned render95=p.render[sample],mid95=m.mid_time[sample-1];
+        selected=of_display_flow(flow,render95,mid95,budget);
+        if (!selected) return 0;
+        LOG("display phase=%u lab=%u width=%u height=%u fps=%u budget=%u work=%u next=%u\n",
+            phase,phases[phase].flow?25:24,w,h,fps,budget,render95+mid95,selected);
+#endif
         /* The last slot stays on screen while the next phase primes history. */
         slot=(slot+s.shown)%n;
     }
@@ -508,7 +546,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_CAPTURE23
+#ifdef LAB_DISPLAY25
+    LOG("build=25 SPONZA LSFG 4.0 dual Vulkan display\n");
+#elif defined(LAB_CAPTURE23)
     LOG("build=23 MIXED LSFG 4.0 dual Vulkan capture\n");
 #elif defined(LAB_GEN20)
     LOG("build=20 " LAB_NAME " LSFG 4.0 dual Vulkan generation\n");
@@ -558,7 +598,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_CAPTURE23
+#ifdef LAB_DISPLAY25
+    LOG("surface=25 route=%d distinct_devices=%d\n",route,route==25);
+#elif defined(LAB_CAPTURE23)
     LOG("surface=23 route=%d distinct_devices=%d\n",route,route==23);
 #elif defined(LAB_GEN20)
     LOG("surface=20 route=%d distinct_devices=%d\n",route,route==20);

@@ -301,3 +301,26 @@ and retain the newest real frame for the next pair. Different devices
 need their own local handles and explicit sharing or a copy. A CPU
 publisher can copy its final image into a free mapped slot, flush
 non-coherent writes, then publish that device-local descriptor.
+
+## Flow selection and display modes
+
+`<openframe/display.h>` exposes two C99 helpers for the 1080p SDR
+presenter. Call `of_display_flow(current, render95, midpoint95, budget_us)`
+with positive microsecond measurements from a completed window.
+The selector compares the sum of the two percentiles with the budget.
+At or above budget it steps down one level from 50 to 33 to 25. With
+at least 2,000 µs of headroom it steps up one level. Otherwise it
+keeps the current level. A zero result indicates invalid input.
+
+These timings include submission and fence waits. They do not measure
+GPU occupancy. Keep rendering on the current profile until the producer
+has stopped, GPU work has retired and the last flip is confirmed. After
+changing profiles or dimensions, seed the stream again.
+
+`of_display_supported(width, height, fps)` describes the sample's input
+sizes (1280×720, 1600×900, 1920×1080) and presentation targets (30 or
+60 flips/s). It does not query display capabilities. The sample converts
+smaller sources to tightly packed 1080p before recording either real or
+interpolated frames. Keep the Vulkan adapter configured for that size.
+At 30 flips/s the X2 source target is 15 frames/s. This mode uses fixed
+producer timing because the adaptive pacer targets 60 flips/s.

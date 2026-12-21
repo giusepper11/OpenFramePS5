@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Labs 24–25](surface25.md) test adaptive Flow under load and
+six Sponza source size and presentation rate combinations on PS5.
+
 [Surface Labs 21–23](surface23.md) use a Vulkan buffer adapter with
 Sponza, an independent Drift Gate replay and live game-clock capture.
 

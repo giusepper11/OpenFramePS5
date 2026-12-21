@@ -63,3 +63,9 @@
 - [x] 10.1 Validate typed Vulkan descriptors and exercise the adapter with Sponza.
 - [x] 10.2 Run Drift Gate independently and deliver its final color through a callback.
 - [x] 10.3 Check application-clock capture, source signatures and recovery on PS5.
+
+## 11. Adaptive load and display modes
+
+- [x] 11.1 Test Flow selection boundaries, invalid input and hysteresis.
+- [x] 11.2 Exercise native and scaled Sponza sources on host Vulkan.
+- [x] 11.3 Validate automatic transitions and six size/cadence combinations on PS5.

@@ -8,7 +8,7 @@
 #include "lab_blend.h"
 #ifdef LAB_NGP
 #include "ngp.h"
-#ifdef LAB_CAPTURE23
+#if defined(LAB_CAPTURE23) || defined(LAB_DISPLAY25)
 #include <openframe/generation_vulkan.h>
 #endif
 #ifdef LAB_GPU19
@@ -100,7 +100,7 @@ static int graph_record(void *context,void *cmd,const of_interpolation_input *a,
                         const of_interpolation_input *b,const void *out)
 {
     (void)context;
-#ifdef LAB_CAPTURE23
+#if defined(LAB_CAPTURE23) || defined(LAB_DISPLAY25)
     const of_vk_source *src[2]={a->resource,b->resource};
     const of_vk_target *dst=out;
     struct radv_resource buffers[3]={0};
@@ -163,6 +163,14 @@ void gpu_probe_info(struct gpu_probe *info)
 #define BUFFER(i) {i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,NULL}
 static const VkDescriptorSetLayoutBinding bindings[]={BUFFER(0),BUFFER(1),BUFFER(2)};
 enum { BYTES=LAB_WORDS*4 };
+#if defined(LAB_DISPLAY25) && defined(BR_PRODUCER)
+#include "lab_resize.h"
+static struct radv_resource compact_source;
+static unsigned source_width=LAB_W;
+static const uint32_t resize_sizes[]={1600*900*4,4,BYTES};
+static const struct shader resize_pass={"resize",lab_resize,sizeof lab_resize,bindings,3,
+                                        {8,8,1},NULL,resize_sizes};
+#endif
 #ifdef LAB_NGP
 static const VkDescriptorSetLayoutBinding probe[]={BUFFER(0),BUFFER(1),BUFFER(2),BUFFER(3)};
 static const uint32_t probe_sizes[]={BYTES,BYTES,BYTES,12};
@@ -315,6 +323,9 @@ int gpu_open(void)
     OK(radv_compile(c,&blend,&gpu.pass));
 #elif defined(LAB_RENDERER8)
     (void)blend;
+#ifdef LAB_DISPLAY25
+    OK(radv_compile(c,&resize_pass,&gpu.pass));
+#endif
 #endif
 #ifdef LAB_NGP
     OK(radv_allocate(c,&gpu.stats,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,(VkExtent3D){0},12));
@@ -428,7 +439,11 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
 #ifdef LAB_NGP
     direct=!source && id;
 #endif
+#if defined(LAB_DISPLAY25) && defined(BR_PRODUCER)
+    CHECK(radv_bind(&gpu.c,pass,resources,3));
+#else
     if (!direct) CHECK(radv_bind(&gpu.c,pass,resources,source?2:3));
+#endif
     VkCommandBufferBeginInfo begin={.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     OK(gpu.BeginCommandBuffer(cmd,&begin));
@@ -436,7 +451,7 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (direct) {
         const struct final_surface *a=&gpu.final[(id-1)%2],*b=&gpu.final[id%2];
         CHECK(a->sequence==id-1 && b->sequence==id);
-#ifdef LAB_CAPTURE23
+#if defined(LAB_CAPTURE23) || defined(LAB_DISPLAY25)
         const of_vk_generation adapter={gpu.c.device,LAB_W,LAB_H,BYTES};
         const of_vk_target target={gpu.c.device,resources[2].buffer,resources[2].size};
         of_vk_source input[2];
@@ -536,6 +551,16 @@ int gpu_source(unsigned scene,unsigned id)
         return 0;
     }
 #endif
+#if defined(LAB_DISPLAY25) && defined(BR_PRODUCER)
+    if (source_width!=LAB_W) {
+        VkCommandBuffer draw=viewer_frame(scene,id,compact_source.buffer,compact_source.size);
+        CHECK(draw);
+        int status=submit_and_wait(draw,&gpu.producer);
+        if (status) return status;
+        const struct radv_resource slots[]={compact_source,gpu.clock,gpu.history[id%2]};
+        return dispatch(&gpu.producer,&gpu.pass,slots,source_width);
+    }
+#endif
     VkCommandBuffer cmd=viewer_frame(scene,id,gpu.history[id%2].buffer,BYTES);
     CHECK(cmd);
     int rc=submit_and_wait(cmd,&gpu.producer);
@@ -617,6 +642,9 @@ void gpu_close(void)
         radv_retire(&gpu.c,&gpu.pass);
         for (unsigned i=0;i<SCENES;i++) radv_retire(&gpu.c,gpu.scene+i);
         radv_release(&gpu.c,&gpu.clock);
+#if defined(LAB_DISPLAY25) && defined(BR_PRODUCER)
+        radv_release(&gpu.c,&compact_source);
+#endif
         for (unsigned i=0;i<2;i++) {
             if (gpu.mapped[i]) gpu.UnmapMemory(device,gpu.history[i].memory);
             radv_release(&gpu.c,gpu.history+i);

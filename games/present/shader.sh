@@ -15,6 +15,7 @@ if [[ -n ${OF_NGP_KIT:-} && ${2:-} == --viewer ]]; then
     fi
     python3 -I "$(dirname "$0")/ngp_inventory.py" "$OF_NGP_KIT" "$1/ngp_private.h" "${packs[@]}"
     passes+=(ngp_input ngp_output ngp_tiled summary)
+    if [[ ${OF_SURFACE25:-0} == 1 ]]; then passes+=(resize); fi
 fi
 for pass in "${passes[@]}"; do
     source=$pass

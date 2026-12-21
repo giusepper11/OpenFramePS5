@@ -27,6 +27,9 @@ int main(int argc,char **argv)
     CHECK(!gpu_attach(out,BR_STRIDE,2));
 #ifdef LAB_BENCH9
     CHECK(viewer_bytes(1)>=viewer_bytes(0) && viewer_bytes(0) && graph_bytes() && probe_bytes());
+#ifdef LAB_DISPLAY25
+    CHECK(!bridge_extent(1280,900) && bridge_extent(1280,720));
+#endif
     CHECK(!bridge_phase(0,0) && bridge_phase(1,0) && !bridge_phase(1,0));
     for (unsigned i=0;i<=1;i++) {
         CHECK(!gpu_source(0,i));
@@ -40,6 +43,9 @@ int main(int argc,char **argv)
 #endif
 #ifdef LAB_CAPTURE23
     bridge_application(22);
+#endif
+#ifdef LAB_DISPLAY25
+    CHECK(bridge_extent(1600,900) && ngp_flow(50));
 #endif
     CHECK(bridge_finish() && bridge_phase(3,0));
     for (unsigned id=0;id<=3;id++) {
@@ -66,6 +72,9 @@ int main(int argc,char **argv)
     }
 #endif
 #ifdef LAB_INTEGRATED16
+#ifdef LAB_DISPLAY25
+    CHECK(bridge_extent(1920,1080) && ngp_flow(25));
+#endif
     CHECK(ngp_flow(33));
 #ifdef LAB_GPU19
     CHECK(gpu_completed()==2 && gpu_seeded()==2);

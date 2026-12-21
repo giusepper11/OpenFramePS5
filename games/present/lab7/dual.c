@@ -22,7 +22,13 @@ static int64_t physical=-1;
 #endif
 
 extern const void *viewer_device_handle(void);
-enum { ALIGNMENT=2*1024*1024, CAPACITY=2*BR_STRIDE };
+enum { ALIGNMENT=2*1024*1024,
+#ifdef LAB_DISPLAY25
+       CAPACITY=2*BR_STRIDE+4*ALIGNMENT
+#else
+       CAPACITY=2*BR_STRIDE
+#endif
+};
 static void *pages;
 static unsigned next_frame;
 static int connected;
@@ -76,6 +82,16 @@ static int capture_frame(void *slot,const uint32_t *pixels,unsigned id,uint64_t 
 #endif
 #ifdef LAB_BENCH9
 static unsigned expected,repeat;
+#ifdef LAB_DISPLAY25
+#include <openframe/display.h>
+int bridge_extent(unsigned width,unsigned height)
+{
+    if (!connected || next_frame!=expected || !of_display_supported(width,height,60) ||
+        !viewer_extent(width,height)) return 0;
+    source_width=width;
+    return 1;
+}
+#endif
 int bridge_phase(unsigned pairs,unsigned repeat_every)
 {
     if (!connected || next_frame!=expected || !pairs || pairs>LAB_PAIRS) return 0;
@@ -102,7 +118,18 @@ int bridge_connect(void)
 #endif
     rc=orbit_import_history(pages,BR_STRIDE);
     if (rc) return -rc;
-#ifdef LAB_CAPTURE23
+#ifdef LAB_DISPLAY25
+    /* Reserve separate aligned source and width buffers on the producer.
+     * Only the first two frame slots are shared with the presenter. */
+    char *scratch=(char *)pages+2*BR_STRIDE;
+    VkBufferUsageFlags usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    VkMemoryPropertyFlags memory=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (!radv_import_usage(&gpu.c,&compact_source,scratch,3*ALIGNMENT,
+                           gpu.GetMemoryHostPointerPropertiesEXT,usage,memory) ||
+        !radv_import_usage(&gpu.c,&gpu.clock,scratch+3*ALIGNMENT,ALIGNMENT,
+                           gpu.GetMemoryHostPointerPropertiesEXT,usage,memory)) return -__LINE__;
+    connected=25;
+#elif defined(LAB_CAPTURE23)
     connected=23;
 #elif defined(LAB_GEN20)
     connected=20;
@@ -167,7 +194,9 @@ int bridge_receive(unsigned id,void *target)
     hangar_tick(id*step15);
 #endif
     /* Extra full render and fence, same camera and destination, no publication. */
-#if defined(LAB_PORTABLE17)
+#ifdef LAB_DISPLAY25
+    for (unsigned pass=1;pass<repeat && !rc;pass++) rc=orbit_source(ORBIT,id);
+#elif defined(LAB_PORTABLE17)
     /* Lab 17 simulates late publication in the producer, independent of GPU cost. */
     (void)repeat;
 #else
