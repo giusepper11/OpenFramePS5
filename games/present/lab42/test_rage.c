@@ -95,6 +95,10 @@ int main(int argc,char **argv)
     if (stale) test_pairs=3;
     int expected=stale?LAB34_FAILED:0;
     test_app=(int)getpid();
+#ifdef LAB_SHARED43
+    extern int test43_start(int,unsigned);
+    pid_t producer=test43_start(test_app,test_pairs+1);
+#endif
     unsigned pairs=99,attempts;
     rage42_source source={0};
     assert(rage42_serve(test_app,&source,&pairs)==LAB34_PROTOCOL && !pairs);
@@ -116,6 +120,9 @@ int main(int argc,char **argv)
     }
     int rc=lab34_wait(test_app,&pairs,&attempts),status;
     assert(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+#ifdef LAB_SHARED43
+    assert(waitpid(producer,&status,0)==producer && WIFEXITED(status) && !WEXITSTATUS(status));
+#endif
     assert(rc==expected && pairs==2);
     assert(lab34_request(test_app,&pairs)==LAB34_ABSENT);
     printf("host Lab 42: two pairs, exact endpoints, simulated flips, stale=%d result=%d\n",stale,rc);

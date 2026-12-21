@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Lab 43](lab43/README.md) adds a shared BGRA8 input for OGM and LSFG
+4.0 X2. The PS5 loopback passed. Live GTA VI input remains unavailable.
+
 [Lab 42](lab42/README.md) accepts final Vulkan images from a cooperative
 GTA VI provider. The PS5 test found no live source for the game.
 

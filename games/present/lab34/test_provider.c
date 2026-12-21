@@ -47,7 +47,12 @@ static VkMappedMemoryRange range(unsigned i)
 
 static void read_frame(unsigned i)
 {
+#ifdef LAB_SHARED43
+    extern void test43_read(int,VkDevice,const struct radv_resource *,void *,FILE *);
+    test43_read(test_app,ctx.device,buffers+i,data[i],clip);
+#else
     assert(fread(data[i],1,BYTES,clip)==BYTES);
+#endif
     VkMappedMemoryRange r=range(i);
     VK(vkFlushMappedMemoryRanges(ctx.device,1,&r));
 }
