@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 26](surface26.md) compares X2, X3 and X4 on PS5, including
+fractional output signatures and time to the real frame.
+
 [Surface Labs 24–25](surface25.md) test adaptive Flow under load and
 six Sponza source size and presentation rate combinations on PS5.
 

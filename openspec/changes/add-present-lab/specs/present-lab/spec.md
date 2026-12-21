@@ -250,3 +250,20 @@ The presenter SHALL support 1280×720, 1600×900 and 1920×1080 inputs at
 
 - **WHEN** the caller supplies an unsupported size or target rate
 - **THEN** the display mode check rejects the request
+
+### Requirement: Fractional replay in the experimental viewer
+
+The Sponza viewer SHALL support an opt-in X2, X3 and X4 comparison
+without changing the public X2 generation stream.
+
+#### Scenario: Multiple fractions from one pair
+
+- **WHEN** a pair of adjacent sources is ready at multiplier M
+- **THEN** the viewer generates phases 1/M through (M-1)/M in order before displaying the newer real frame
+- **AND** it retains the endpoints and advances history only once per new source after seeding
+- **AND** it records per-fraction costs, sampled signatures and confirmed presentation timing
+
+#### Scenario: Unsafe multiplier change
+
+- **WHEN** the factor is outside 2 through 4 or a submission or fractional sequence is unfinished
+- **THEN** the viewer rejects the change without discarding the active sequence

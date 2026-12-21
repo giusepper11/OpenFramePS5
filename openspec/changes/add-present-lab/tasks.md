@@ -69,3 +69,9 @@
 - [x] 11.1 Test Flow selection boundaries, invalid input and hysteresis.
 - [x] 11.2 Exercise native and scaled Sponza sources on host Vulkan.
 - [x] 11.3 Validate automatic transitions and six size/cadence combinations on PS5.
+
+## 12. Fractional replay
+
+- [x] 12.1 Exercise X2, X3 and X4 graph history and multiplier guards on host Vulkan.
+- [x] 12.2 Validate ordered fractions, counts and handoff telemetry with synthetic tests.
+- [x] 12.3 Measure Sponza output cadence and real frame latency on PS5.

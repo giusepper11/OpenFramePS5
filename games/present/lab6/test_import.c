@@ -47,6 +47,26 @@ int main(int argc,char **argv)
 #ifdef LAB_DISPLAY25
     CHECK(bridge_extent(1600,900) && ngp_flow(50));
 #endif
+#ifdef LAB_MULTI26
+    CHECK(!ngp_multiplier(1) && !ngp_multiplier(5));
+    for (unsigned factor=3;factor<=4;factor++) {
+        CHECK(ngp_multiplier(factor));
+        CHECK(bridge_finish() && bridge_phase(3,0));
+        for (unsigned id=0;id<=3;id++) {
+            CHECK(!gpu_source(0,id));
+            if (!id) continue;
+            unsigned sig[3]={0};
+            lab_frame added={.kind=MID,.a=id-1,.b=id,.slot=0};
+            for (unsigned j=0;j<factor-1;j++) {
+                CHECK(!gpu_render(&added) && lab_check(out,&added,0) && lab_distinct());
+                sig[j]=lab_signature(out);
+                for (unsigned k=0;k<j;k++) CHECK(sig[k]!=sig[j]);
+                if (j+2<factor) CHECK(!ngp_multiplier(2));
+            }
+        }
+    }
+    CHECK(ngp_multiplier(2));
+#endif
     CHECK(bridge_finish() && bridge_phase(3,0));
     for (unsigned id=0;id<=3;id++) {
         CHECK(!gpu_source(0,id));

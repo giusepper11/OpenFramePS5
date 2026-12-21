@@ -1,4 +1,4 @@
-"""Validate one Lab 9–25 console run and write a phase table to stdout."""
+"""Validate one Lab 9–26 console run and write a phase table to stdout."""
 import csv
 import math
 import re
@@ -81,9 +81,10 @@ PLAN16 = [
 ]
 PLAN25 = [(2, 120, 3 if i in (1, 2) else 1, 0, 7500, 0, 0, 0 if i < 6 else 33)
           for i in range(12)]
-PLANS = {25: PLAN25, 9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
+PLAN26 = [(2, 120, 0, 0, 7500, 0, 0, 33)] * 3
+PLANS = {26: PLAN26, 25: PLAN25, 9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
          15: PLAN15, 16: PLAN16, 17: PLAN16[:-1], 18: PLAN16[:-1], 19: PLAN16[:-1], 20: PLAN16[:-1], 23: PLAN16[:-1]}
-KINDS = {25: "display", 9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
+KINDS = {26: "X2 X3 X4", 25: "display", 9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
          14: "flow", 15: "quality", 16: "integrated", 17: "portable", 18: "pacing", 19: "interpolation", 20: "generation", 23: "capture"}
 
 
@@ -106,7 +107,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         for entry in take(prefix + " ").split():
             key, _, value = entry.partition("=")
             require(key not in values, f"duplicate {key}")
-            if key.endswith("_sig"):
+            if key.endswith("_sig") or (prefix == "multi" and key in ("first", "second", "third")):
                 require(re.fullmatch("[0-9a-f]{8}", value), "invalid signature")
                 values[key] = value
             else:
@@ -120,7 +121,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     kind = KINDS[version]
     build = take(f"build={version} ")
     scene = build.split(" LSFG ", 1)[0]
-    if version == 25:
+    if version in (25, 26):
         require(scene == "SPONZA", "unknown display source")
     elif version == 23:
         require(scene == "MIXED", "missing application switch")
@@ -202,7 +203,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     require(all(sample[k] == mem[k] for k in ("hangar", "graph")),
                             "checkpoint allocation drift")
                     start["checkpoints"] += 1
-        if version in (13, 16, 17, 18, 19, 20, 23, 25):
+        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26):
             rec = fields("recovery", "phase auto direct entries returns enter resume real_late")
             require(rec["phase"] == index and rec["auto"] == settings.pop(), "recovery plan")
             require(rec["real_late"] <= pairs and rec["entries"] == rec["returns"]
@@ -217,7 +218,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                 require(not any(rec[k] for k in ("direct", "entries", "enter", "resume")),
                         "unexpected mode change")
             start.update(rec)
-        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25):
+        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26):
             pacer = fields("pacer", "phase samples low median high changes")
             require(pacer["phase"] == index and pacer["samples"] == pairs-1-start.get("direct", 0)
                     and 7000 <= pacer["low"] <= pacer["median"] <= pacer["high"] <= 16000
@@ -228,7 +229,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             else:
                 require(pacer["low"] <= 7500, "invalid initial delay")
             start.update(pacer)
-        if version in (12, 16, 17, 18, 19, 20, 23, 25):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26):
             guard = fields("guard", "phase enabled misses maximum margin")
             require(guard["phase"] == index and guard["enabled"] == settings.pop(),
                     "guard plan mismatch")
@@ -253,12 +254,12 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         require(start["mode"] == result["mode"] == mode and start["pairs"] == pairs
                 and start["repeat"] == repeat, "workload mismatch")
         mid = pairs-start.get("direct", 0) if mode else 0
-        if version >= 19:
+        if 19 <= version <= 25:
             history = fields("interpolation", "phase completed seeded")
             require(history["phase"] == index and history["completed"] == mid
                     and history["seeded"] == 1 + start["returns"], "invalid interpolation history")
             start.update(history)
-        if version >= 20:
+        if 20 <= version <= 25:
             stream = fields("generation", "phase confirmed midpoints direct ready")
             require(stream["phase"] == index and stream["confirmed"] == pairs
                     and stream["midpoints"] == mid and stream["direct"] == start["direct"]
@@ -304,6 +305,22 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                         "output cadence mismatch")
             display["target_fps"] = display.pop("fps")
             start.update(display)
+        if version == 26:
+            multi = fields("multi", "phase factor unique first second third p1 p2 p3")
+            factor = index + 2
+            mid = pairs * (factor - 1)
+            require(multi["phase"] == index and multi["factor"] == factor
+                    and multi["unique"] == pairs, "incomplete phase sweep")
+            grids = [multi[key] for key in ("first", "second", "third")]
+            require(len(set(grids[:factor-1])) == factor-1
+                    and grids[factor-2] == work["mid_sig"]
+                    and all(v == "00000000" for v in grids[factor-1:]),
+                    "invalid fractional grids")
+            require(all((multi[f"p{i}"] > 0) == (i < factor) for i in range(1, 4)),
+                    "missing fraction timing")
+            require(real_grids.setdefault(pairs, work["real_sig"]) == work["real_sig"]
+                    and (factor != 4 or grids[1] == rows[0]["first"]), "replay mismatch")
+            start.update(multi)
         count = mid + pairs
         require(result["real"] == pairs and result["mid"] == mid and not result["hold"]
                 and result["us"] and not result["fallback"], "invalid presentation")
@@ -328,7 +345,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     "source grid changed")
             require(mid_grids.setdefault((pairs, flow), work["mid_sig"]) == work["mid_sig"],
                     "midpoint replay changed")
-        if version in (12, 16, 17, 18, 19, 20, 23, 25):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26):
             require(start["misses"] <= result["late"], "excess guard events")
         if ((version in (13, 16, 17, 18, 19, 20, 23) and index in (2, 4, 6))
                 or (version == 11 and index in (2, 4, 6, 8))
@@ -351,7 +368,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 if __name__ == "__main__":
     try:
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in PLANS],
-                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23|--lab25]")
+                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23|--lab25|--lab26]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)
     except ValueError as error:
         sys.exit(str(error))

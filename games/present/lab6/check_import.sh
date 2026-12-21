@@ -8,6 +8,11 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out/games"
 cp -r "$here/.." "$out/games/present"
+multi=0
+if [[ ${2:-} == --bench26 ]]; then
+    multi=1
+    set -- "$1" --bench17
+fi
 extra=()
 variant=()
 pages=surface6-pages
@@ -18,6 +23,7 @@ if [[ ${2:-} == --bench1[0-9] || ${2:-} == --bench2[035] ]]; then
     if [[ $2 == --bench1[456789] || $2 == --bench2[035] ]]; then variant+=(-DLAB_FLOW14); export OF_SURFACE14=1; fi
     if [[ $2 == --bench1[789] || $2 == --bench2[035] ]]; then
         variant+=(-DLAB_PORTABLE17)
+        if ((multi)); then variant+=(-DLAB_MULTI26); fi
         if [[ $2 == --bench1[89] || $2 == --bench2[035] ]]; then variant+=(-DLAB_API18); fi
         if [[ $2 == --bench19 || $2 == --bench2[035] ]]; then variant+=(-DLAB_GPU19); fi
         if [[ $2 == --bench2[035] ]]; then variant+=(-DLAB_GEN20); fi
@@ -61,6 +67,7 @@ if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} =
     mkdir source
     route=8
     if [[ $2 == --bench* ]]; then route=${2#--bench}; fi
+    if ((multi)); then route=26; fi
     if [[ $2 == --dual7 ]]; then
         route=7
         bash "$game/shader.sh" "$out/source" --linear-source

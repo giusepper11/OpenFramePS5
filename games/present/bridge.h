@@ -28,6 +28,9 @@ int quality_score(lab_quality *q,unsigned id,const uint32_t *out,unsigned signat
 #endif
 #ifdef LAB_FLOW14
 int ngp_flow(unsigned flow);
+#ifdef LAB_MULTI26
+int ngp_multiplier(unsigned factor);
+#endif
 #endif
 #ifdef LAB_LATENCY10
 void viewer_lighting(unsigned profile);

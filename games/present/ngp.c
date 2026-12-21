@@ -59,6 +59,18 @@ static struct {
     PFN_vkInvalidateMappedMemoryRanges invalidate;
 } g;
 
+#ifdef LAB_MULTI26
+static unsigned multiplier=2,subframe;
+
+int ngp_multiplier(unsigned factor)
+{
+    if (!g.c || g.pending_session || subframe || factor<2 || factor>4) return 0;
+    multiplier=factor;
+    ngp_reset();
+    return 1;
+}
+#endif
+
 #ifdef LAB_FLOW14
 #ifdef LAB_INTEGRATED16
 static unsigned flow=33;
@@ -248,11 +260,21 @@ static void clear_graph(VkCommandBuffer cmd)
     g.state=0;
 }
 
-void ngp_reset(void) { g.valid=0; g.pending_session=0; }
+void ngp_reset(void)
+{
+#ifdef LAB_MULTI26
+    subframe=0;
+#endif
+    g.valid=0;
+    g.pending_session=0;
+}
 
 int ngp_complete(void)
 {
     REQUIRE(g.c && g.pending_session);
+#ifdef LAB_MULTI26
+    if (++subframe==multiplier-1) subframe=0;
+#endif
     g.session=g.pending_session;
     g.last=g.pending_last;
     g.pending_session=0;
@@ -291,11 +313,23 @@ int ngp_record(VkCommandBuffer cmd,const struct final_surface *a,
         return __LINE__;
     }
     unsigned first=!g.valid || a->session!=g.session || a->sequence!=g.last;
+    unsigned start=first?0:1;
+#ifdef LAB_MULTI26
+    /* Later fractions reuse both endpoints without advancing history. */
+    if (subframe) {
+        if (!g.valid || b->session!=g.session || b->sequence!=g.last) {
+            ngp_reset();
+            return __LINE__;
+        }
+        first=0;
+        start=2;
+    }
+#endif
     g.valid=0;
     const struct radv_resource dst[]={g.image[g.role[ADDED]],*destination};
     REQUIRE(radv_bind(g.c,&g.tiled,dst,2));
     if (first) clear_graph(cmd);
-    for (unsigned i=first?0:1;i<2;i++) {
+    for (unsigned i=start;i<2;i++) {
         g.state^=1;
         struct radv_pass in=g.input;
         in.set=g.inputs[g.state];
@@ -304,6 +338,12 @@ int ngp_record(VkCommandBuffer cmd,const struct final_surface *a,
         run(cmd,&in,in.set,240,135);
         execute(cmd,0);
     }
+#ifdef LAB_MULTI26
+    /* phase_at is byte 20 in the ADDED uniform block only. */
+    float fraction=(float)(subframe+1)/multiplier;
+    g.update(cmd,g.block[1].buffer,20,sizeof fraction,&fraction);
+    radv_dependency(g.barrier,cmd);
+#endif
     execute(cmd,1);
     run(cmd,&g.tiled,g.tiled.set,240,135);
 #ifdef LAB_HOST

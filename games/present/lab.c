@@ -127,7 +127,11 @@ void lab_overlay(uint32_t *dst,const lab_session *s)
     uint32_t accent=f->kind==MID?amber:f->kind==HOLD?0xff98aac5:mint;
     const char *mode=s->mode==DIRECT?"DIRECT":!s->enabled?"HOLD":s->mode==PACED?"PACED X2":"BUFFERED X2";
     char line[80];
-#ifdef LAB_DISPLAY25
+#ifdef LAB_MULTI26
+    unsigned factor=2+(s->first_tag-1)/(LAB_SAMPLES+1);
+    (void)mode;
+    snprintf(line,sizeof line,"LAB 26   SPONZA   PACED X%u",factor);
+#elif defined(LAB_DISPLAY25)
     unsigned stage=(s->first_tag-1)/(LAB_SAMPLES+1);
     snprintf(line,sizeof line,"LAB %u   SPONZA   PHASE %u   %s",stage<6?24:25,stage,mode);
 #elif defined(LAB_CAPTURE23)
@@ -180,7 +184,11 @@ void lab_overlay(uint32_t *dst,const lab_session *s)
     label(dst,58,6,line,mint);
     snprintf(line,sizeof line,"%u BUFFERS    SLOT %u    FLIP %04u",s->buffers,f->slot,f->tag);
     label(dst,111,4,line,white);
+#ifdef LAB_MULTI26
+    if (f->kind==MID) snprintf(line,sizeof line,"ADDED %u/%u   %03u - %03u",s->shown%factor,factor,f->a,f->b);
+#else
     if (f->kind==MID) snprintf(line,sizeof line,"MID   %03u - %03u",f->a,f->b);
+#endif
     else snprintf(line,sizeof line,"%s  %03u",f->kind==REAL?"REAL":"HOLD",f->a);
     label(dst,994,6,line,accent);
 #ifdef LAB_BENCH9

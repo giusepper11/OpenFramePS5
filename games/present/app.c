@@ -138,6 +138,10 @@ typedef struct {
     uint32_t source[LAB_PAIRS], age[LAB_PAIRS];
     unsigned counts[3], late, fallback, signature, changed;
 #ifdef LAB_NGP
+#ifdef LAB_MULTI26
+    unsigned grid[3],unique;
+    uint32_t cost[3][LAB_PAIRS];
+#endif
     unsigned distinct,mid_signature;
     uint32_t mid_time[LAB_PAIRS];
 #endif
@@ -206,6 +210,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #ifdef LAB_BENCH9
     n=phases[phase].pairs*(s->mode==DIRECT?1:2);
 #endif
+#ifdef LAB_MULTI26
+    unsigned factor=phases[phase].factor;
+    if (!ngp_multiplier(factor) || phases[phase].pairs>LAB_PAIRS/(factor-1)) return 0;
+    n=phases[phase].pairs*factor;
+    if (n>LAB_SAMPLES) return 0;
+#endif
     if (!producer_wait(p,0)) return 0;
     if (s->mode==BUFFERED && !producer_wait(p,1)) return 0;
     /* Give B one refresh plus 3 ms of slack before its midpoint is due. */
@@ -224,7 +234,14 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             *held=buttons;
         }
 #ifdef LAB_RECOVERY13
+#ifdef LAB_MULTI26
+        unsigned part=i%factor;
+        int final_added=part==factor-1;
+        after_mid=i && !part;
+        if (part==1) {
+#else
         if (i && !after_mid) {
+#endif
             unsigned id=m->counts[REAL]+1;
             if (!producer_wait(p,id)) return 0;
 #ifdef LAB_GEN20
@@ -274,6 +291,16 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (f.kind==MID) {
             m->mid_time[m->counts[MID]]=(uint32_t)(finished-begin);
             m->mid_signature=lab_signature(out);
+#ifdef LAB_MULTI26
+            m->cost[part-1][f.b-1]=(uint32_t)(finished-begin);
+            m->grid[part-1]=m->mid_signature;
+            if (final_added) {
+                unsigned unique=1;
+                for (unsigned j=1;j<part;j++) for (unsigned k=0;k<j;k++)
+                    if (m->grid[j]==m->grid[k]) unique=0;
+                m->unique+=unique;
+            }
+#endif
 #ifdef LAB_QUALITY15
             if (!quality_score(&m->quality,f.b,out,m->mid_signature)) {
                 LOG("quality readback mismatch tag=%u\n",f.tag);
@@ -298,7 +325,11 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #endif
 #ifdef LAB_RECOVERY13
         /* Retain B for the next pair, including the last Direct input. */
+#ifdef LAB_MULTI26
+        if (final_added) producer_release(p,f.b-1);
+#else
         if (i && !after_mid) producer_release(p,f.b-1);
+#endif
 #else
         if (s->mode==DIRECT || f.kind!=REAL) producer_release(p,f.a);
 #endif
@@ -352,7 +383,11 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #endif
 #ifdef LAB_SHARED5
 #ifdef LAB_RECOVERY13
+#ifdef LAB_MULTI26
+        if (p->gated && f.b<phases[phase].pairs && (!i || final_added)) {
+#else
         if (p->gated && f.b<phases[phase].pairs && (!i || m->recovery.direct || f.kind==MID)) {
+#endif
 #elif defined(LAB_BENCH9)
         if (p->gated && f.b<phases[phase].pairs && (!i || s->mode==DIRECT || f.kind!=REAL)) {
 #else
@@ -375,7 +410,11 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
                                                i>1?m->interval[i-2]:0,shown-m->previous);
 #endif
                 if (!delay) return 0;
+#ifdef LAB_MULTI26
+                m->delays[f.b-1]=delay;
+#else
                 m->delays[m->counts[MID]]=delay;
+#endif
                 due+=delay;
             }
 #elif defined(LAB_ADAPTIVE11)
@@ -410,7 +449,11 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             m->compute[i-1]=(uint32_t)(finished-begin);
             if (f.kind==REAL) m->age[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
 #ifdef LAB_LATENCY10
+#ifdef LAB_MULTI26
+            if (part==1) m->source[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
+#else
             if (f.kind==MID) m->source[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
+#endif
 #endif
 #ifdef LAB_RECOVERY13
             if (m->recovery.direct) {
@@ -431,7 +474,9 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #ifdef LAB_RECOVERY13
         after_mid=f.kind==MID;
         if (!after_mid) {
-#ifdef LAB_DISPLAY25
+#ifdef LAB_MULTI26
+            if (i && shown-m->last_real>16683u*factor+8342u) ++m->real_late;
+#elif defined(LAB_DISPLAY25)
             if (i && shown-m->last_real>41708u*(60/phases[phase].fps)) ++m->real_late;
 #else
             if (i && shown-m->last_real>41708) ++m->real_late;
@@ -515,6 +560,13 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         if (p.error) { LOG("source failed line=%d\n",p.error); return 0; }
         if (result!=1) return result;
         summary(&m,&s,s.shown-1,&p);
+#ifdef LAB_MULTI26
+        unsigned x=phases[phase].factor,count=phases[phase].pairs;
+        if (m.counts[REAL]!=count || m.counts[MID]!=count*(x-1)) return 0;
+        LOG("multi phase=%u factor=%u unique=%u first=%08x second=%08x third=%08x p1=%u p2=%u p3=%u\n",
+            phase,x,m.unique,m.grid[0],m.grid[1],m.grid[2],lab_percentile(m.cost[0],count,95),
+            x>2?lab_percentile(m.cost[1],count,95):0,x>3?lab_percentile(m.cost[2],count,95):0);
+#endif
 #ifdef LAB_GPU19
         LOG("interpolation phase=%u completed=%llu seeded=%llu\n",phase,
             (unsigned long long)(gpu_completed()-completed),(unsigned long long)(gpu_seeded()-seeded));
@@ -546,7 +598,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_DISPLAY25
+#ifdef LAB_MULTI26
+    LOG("build=26 SPONZA LSFG 4.0 dual Vulkan X2 X3 X4\n");
+#elif defined(LAB_DISPLAY25)
     LOG("build=25 SPONZA LSFG 4.0 dual Vulkan display\n");
 #elif defined(LAB_CAPTURE23)
     LOG("build=23 MIXED LSFG 4.0 dual Vulkan capture\n");
@@ -598,7 +652,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_DISPLAY25
+#ifdef LAB_MULTI26
+    LOG("surface=26 route=%d distinct_devices=%d\n",route,route==26);
+#elif defined(LAB_DISPLAY25)
     LOG("surface=25 route=%d distinct_devices=%d\n",route,route==25);
 #elif defined(LAB_CAPTURE23)
     LOG("surface=23 route=%d distinct_devices=%d\n",route,route==23);

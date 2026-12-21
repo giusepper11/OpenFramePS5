@@ -1,4 +1,11 @@
-#ifdef LAB_DISPLAY25
+#ifdef LAB_MULTI26
+#define LAB_MEMORY_KEY "renderer"
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard,factor; } phases[]={
+    {PACED,120,0,0,7500,33,0,0,2},
+    {PACED,120,0,0,7500,33,0,0,3},
+    {PACED,120,0,0,7500,33,0,0,4}
+};
+#elif defined(LAB_DISPLAY25)
 #include <openframe/display.h>
 #define LAB_MEMORY_KEY "renderer"
 /* Lab 24 uses fixed producer timing to isolate the Flow controller.
@@ -171,7 +178,7 @@ static void summary(metrics *m,const lab_session *s,unsigned n,producer *p)
 #ifdef LAB_ADAPTIVE11
     unsigned changes=0;
     unsigned samples=count-1;
-#ifdef LAB_INTEGRATED16
+#if defined(LAB_INTEGRATED16) && !defined(LAB_MULTI26)
     samples=m->counts[MID]-(m->recovery.direct?0:1);
 #endif
     for (unsigned i=1;i<samples;i++) changes+=m->delays[i]!=m->delays[i-1];

@@ -1,4 +1,4 @@
-"""Synthetic telemetry for the direct/X2 benchmark parser."""
+"""Synthetic telemetry for the direct/X2/X3/X4 benchmark parser."""
 import unittest
 from analyze_lab9 import PLANS, KINDS, analyze
 
@@ -27,25 +27,27 @@ def fixture(version=9):
                    "error=2894400 blend=5788800 large=0 squared=2894400 ref_sig=a1234567")
             yield f"detail phase={phase} edges=100 gradient=100 loss=2 moving=80 echo=1"
             yield f"reflection phase={phase} reflected=55 reflection=165 temporal=50 variation=10"
-        if version in (16, 17, 18, 19, 20, 23, 25):
+        if version in (16, 17, 18, 19, 20, 23, 25, 26):
             flow = 25 if version == 25 and 1 <= phase <= 5 else 33
             yield f"profile phase={phase} flow={flow} bytes={graph}"
             if pairs == 5400:
                 for source in range(900, 5401, 900):
                     yield (f"sample phase={phase} id={source} entries={source//300} "
                            f"returns={source//300} hangar=500 graph={graph}")
-        if version in (13, 16, 17, 18, 19, 20, 23, 25):
+        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26):
             cycles = pairs//300 if settings[2] and repeat == 300 else 0
             mid -= cycles*130
             yield (f"recovery phase={phase} auto={settings[2]} direct={cycles*130} "
                    f"entries={cycles} returns={cycles} enter={62 if cycles else 0} "
                    f"resume={192 if cycles else 0} real_late=1")
+        if version == 26:
+            mid *= phase + 1
         total += pairs + mid + 1
-        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25):
+        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26):
             delay = settings[1]
-            yield (f"pacer phase={phase} samples={mid-1} low={delay or 7000} "
+            yield (f"pacer phase={phase} samples={(pairs if version == 26 else mid)-1} low={delay or 7000} "
                    f"median={delay or 8000} high={delay or 9000} changes={0 if delay else 12}")
-        if version in (12, 16, 17, 18, 19, 20, 23, 25):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26):
             yield f"guard phase={phase} enabled={settings[2]} misses=0 maximum=0 margin=0"
         if version >= 10:
             yield (f"latency phase={phase} lighting={settings[0]} delay={settings[1]} "
@@ -55,12 +57,13 @@ def fixture(version=9):
         grid = "abcd1234"
         if version == 23 and 3 <= phase <= 6:
             grid = "559a76e2" if pairs == 300 else "99b2b76a"
+        last = ("123456ab", "abcdef12", "11112222")[phase] if version == 26 else "123456ab"
         yield (f"work phase={phase} render50=9000 render95=10000 over=0 mid95={8000 if mid else 0} "
-               f"age95=12000 blocked=0 changed={pairs} distinct={mid} real_sig={grid} mid_sig=123456ab")
+               f"age95=12000 blocked=0 changed={pairs} distinct={mid} real_sig={grid} mid_sig={last}")
         yield f"resident phase={phase} hangar=500 graph={graph}"
-        if version >= 19:
+        if 19 <= version <= 25:
             yield f"interpolation phase={phase} completed={mid} seeded={1+cycles}"
-        if version >= 20:
+        if 20 <= version <= 25:
             yield f"generation phase={phase} confirmed={pairs} midpoints={mid} direct={pairs-mid} ready=1"
         if version == 23:
             lab = 21 if phase < 3 else 22 if phase < 7 else 23
@@ -68,6 +71,13 @@ def fixture(version=9):
             span = 0 if lab == 21 else (pairs * 1000000 + 29) // 30
             yield (f"capture phase={phase} lab={lab} frames={n} verified={n} "
                    f"ticks={span*30//1000000} span={span}")
+        if version == 26:
+            first = ("123456ab", "11113333", "11114444")[phase]
+            second = ("00000000", last, "123456ab")[phase]
+            third = last if phase == 2 else "00000000"
+            yield (f"multi phase={phase} factor={phase+2} unique=120 first={first} "
+                   f"second={second} third={third} p1=7100 p2={800 if phase else 0} "
+                   f"p3={800 if phase == 2 else 0}")
         if version == 25:
             width = 1920 if phase < 6 else (1280, 1600, 1920)[(phase-6)//2]
             yield (f"display phase={phase} lab={24 if phase < 6 else 25} width={width} "
@@ -78,6 +88,17 @@ def fixture(version=9):
 
 
 class Lab9(unittest.TestCase):
+    def test_multi(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(26)).replace(
+            "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")
+        _, rows = analyze(log.splitlines(), version=26)
+        self.assertEqual([r["mid"] for r in rows], [120, 240, 360])
+        for old, new in (("unique=120", "unique=119"), ("factor=3", "factor=4"),
+                         ("second=123456ab", "second=123456ac"), ("p3=800", "p3=0"),
+                         ("first=11113333", "first=abcdef12"), ("mid=360", "mid=120")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), version=26)
+
     def test_display(self):
         log = "".join("[PresentLab] " + line + "\n" for line in fixture(25)).replace(
             "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")
