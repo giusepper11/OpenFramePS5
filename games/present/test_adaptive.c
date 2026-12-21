@@ -1,10 +1,23 @@
 #include "adaptive.h"
+#include "deadline.h"
 #include <assert.h>
 #include <limits.h>
 #include <stdio.h>
 
 int main(void)
 {
+    assert(lab_deadline_offset(0,0,0,0)==16000);
+    assert(!lab_deadline_offset(7499,5000,0,0));
+    assert(!lab_deadline_offset(20001,5000,0,0));
+    unsigned offset=16000;
+    for (unsigned i=0;i<9;i++) offset=lab_deadline_offset(offset,4000,16683,16683);
+    assert(offset==20000);
+    assert(lab_deadline_offset(offset,2999,16683,16683)==18500);
+    assert(lab_deadline_offset(18500,3000,16683,16683)==18500);
+    assert(lab_deadline_offset(18500,3999,16683,16683)==18500);
+    assert(lab_deadline_offset(offset,18000,25026,16683)==18500);
+    assert(lab_deadline_offset(8000,18000,16683,33366)==7500);
+    assert(lab_deadline_offset(7500,0,0,0)==7500);
     lab_pacer p={0};
     assert(lab_next_delay(&p,6000,8200)==7500);
     for (unsigned i=1;i<=17;i++)

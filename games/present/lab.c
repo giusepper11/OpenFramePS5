@@ -149,6 +149,9 @@ void lab_overlay(uint32_t *dst,const lab_session *s)
     unsigned stage=(s->first_tag-1)/(LAB_SAMPLES+1);
     snprintf(line,sizeof line,"LAB %u   %s   PHASE %u   %s",stage<3?21:stage<7?22:23,
              stage<3?"SPONZA":"DRIFT GATE",stage,s->enabled?mode:"DIRECT");
+#elif defined(LAB_DEADLINE29)
+    snprintf(line,sizeof line,"LAB 29   SPONZA   PHASE %u   %s",
+             (s->first_tag-1)/(LAB_SAMPLES+1),mode);
 #elif defined(LAB_GEN20)
     snprintf(line,sizeof line,"LAB 20   " LAB_NAME "   PHASE %u   %s",
              (s->first_tag-1)/(LAB_SAMPLES+1),s->enabled?mode:"DIRECT");

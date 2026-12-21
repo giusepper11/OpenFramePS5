@@ -250,11 +250,17 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #ifdef LAB_GEN20
             of_pacing_action action=of_generation_source(stream,gpu_session(),id,p->render[id]);
             if (action==OF_PACING_INVALID) return 0;
+#ifdef LAB_DEADLINE29
+            if (action!=OF_PACING_X2) return 0;
+#endif
             m->recovery=stream->timing.recovery;
             m->recovery.direct=action==OF_PACING_DIRECT;
 #elif defined(LAB_API18)
             of_pacing_action action=of_pacing_source(&profile,id,p->render[id]);
             if (action==OF_PACING_INVALID) return 0;
+#ifdef LAB_DEADLINE29
+            if (action!=OF_PACING_X2) return 0;
+#endif
             m->recovery=profile.recovery;
             m->recovery.direct=action==OF_PACING_DIRECT;
 #elif defined(LAB_INTEGRATED16)
@@ -407,6 +413,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             if (f.kind==MID) {
 #ifdef LAB_GEN20
                 unsigned delay=offset;
+#ifdef LAB_DEADLINE29
+                /* Override only the producer clock after stream confirmation. */
+                delay=phases[phase].delay;
+                if (!delay) delay=lab_deadline_offset(f.b==1?0:m->delays[f.b-2],
+                    shown-submit,i>1?m->interval[i-2]:0,shown-m->previous);
+#endif
 #elif defined(LAB_API18)
                 unsigned delay=of_pacing_midpoint(&profile,f.b,(unsigned)(finished-begin),
                                                    i>1?m->interval[i-2]:0,shown-m->previous);
@@ -626,7 +638,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_X2_28
+#ifdef LAB_DEADLINE29
+    LOG("build=29 SPONZA LSFG 4.0 dual Vulkan X2 latency\n");
+#elif defined(LAB_X2_28)
     LOG("build=28 SPONZA LSFG 4.0 dual Vulkan X2 occlusion\n");
 #elif defined(LAB_REFERENCE27)
     LOG("build=27 SPONZA LSFG 4.0 dual Vulkan fractional quality\n");
@@ -684,7 +698,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_X2_28
+#ifdef LAB_DEADLINE29
+    LOG("surface=29 route=%d distinct_devices=%d\n",route,route==29);
+#elif defined(LAB_X2_28)
     LOG("surface=28 route=%d distinct_devices=%d\n",route,route==28);
 #elif defined(LAB_REFERENCE27)
     LOG("surface=27 route=%d distinct_devices=%d\n",route,route==27);

@@ -138,6 +138,8 @@ int bridge_connect(void)
     connected=25;
 #elif defined(LAB_CAPTURE23)
     connected=23;
+#elif defined(LAB_DEADLINE29)
+    connected=29;
 #elif defined(LAB_GEN20)
     connected=20;
 #elif defined(LAB_GPU19)

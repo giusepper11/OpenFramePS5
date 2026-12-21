@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 29](surface29.md) measures X2 producer timing with fixed
+offsets and feedback from confirmed display flips.
+
 [Surface Lab 28](surface28.md) compares three experimental X2 midpoint
 filters with unmodified LSFG under normal and fast camera motion.
 

@@ -313,3 +313,28 @@ and reference frames for each setting at the same speed.
 
 - **WHEN** a log has another multiplier, incorrect filter order or a changed reference signature or blend error at the same speed
 - **THEN** analysis rejects the comparison
+
+### Requirement: X2 producer start timing
+
+The experimental viewer SHALL keep X2 generation and confirmed flip
+ordering while varying the producer start offset from the preceding
+confirmed midpoint.
+
+#### Scenario: Protect the next deadline
+
+- **WHEN** either preceding interval exceeds 25025 microseconds or the midpoint submission waits less than 3000 microseconds for display
+- **THEN** feedback reduces the offset by 1500 microseconds down to a minimum of 7500
+- **AND** a long queue wait during a late interval cannot increase the offset
+
+#### Scenario: Use available time
+
+- **WHEN** feedback starts after the first midpoint
+- **THEN** the offset begins at 16000 microseconds
+- **AND** subsequent on-time waits of at least 4000 microseconds increase it by 500 up to 20000
+- **AND** on-time waits in the interval from 3000 inclusive to 4000 exclusive retain the offset
+
+#### Scenario: Matched X2 measurements
+
+- **WHEN** equal-length Sponza windows complete
+- **THEN** the analyzer checks real and midpoint signatures, rejects Direct frames and distinguishes late intervals in the first pair from later intervals
+- **AND** latency includes producer work through the respective confirmed midpoint and real flips

@@ -87,3 +87,9 @@
 - [x] 14.1 Compare tiled and linear output and verify the synthetic moving edge on host Vulkan.
 - [x] 14.2 Reject non-X2 logs, reordered filters and changed reference or endpoint measurements.
 - [x] 14.3 Report matched PS5 windows for baseline, edge, background and patch correction.
+
+## 15. X2 latency and flip feedback
+
+- [x] 15.1 Test producer offset bounds, late interval priority and the queue wait thresholds.
+- [x] 15.2 Validate fixed offsets, feedback windows and replay consistency with synthetic telemetry.
+- [x] 15.3 Compare timing and late intervals for matched X2 replays on PS5.

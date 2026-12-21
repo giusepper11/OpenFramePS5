@@ -1,4 +1,4 @@
-"""Validate one Lab 9–28 console run and write a phase table to stdout."""
+"""Validate one Lab 9–29 console run and write a phase table to stdout."""
 import csv
 import math
 import re
@@ -84,9 +84,11 @@ PLAN25 = [(2, 120, 3 if i in (1, 2) else 1, 0, 7500, 0, 0, 0 if i < 6 else 33)
 PLAN26 = [(2, 120, 0, 0, 7500, 0, 0, 33)] * 3
 PLAN27 = [(2, 48, 0, 0, 7500, 0, 0, 33)] * 6
 PLAN28 = [PLAN27[0]] * 8
-PLANS = {28: PLAN28, 27: PLAN27, 26: PLAN26, 25: PLAN25, 9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
+PLAN29 = [(2, 90 if i < 6 else 300, 0, 0, delay, 0, 0, 33)
+          for i, delay in enumerate((7500, 16000, 18000, 20000, 21000, 22000, 7500, 16000, 0, 0))]
+PLANS = {29: PLAN29, 28: PLAN28, 27: PLAN27, 26: PLAN26, 25: PLAN25, 9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
          15: PLAN15, 16: PLAN16, 17: PLAN16[:-1], 18: PLAN16[:-1], 19: PLAN16[:-1], 20: PLAN16[:-1], 23: PLAN16[:-1]}
-KINDS = {28: "X2 occlusion", 27: "fractional quality", 26: "X2 X3 X4", 25: "display", 9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
+KINDS = {29: "X2 latency", 28: "X2 occlusion", 27: "fractional quality", 26: "X2 X3 X4", 25: "display", 9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
          14: "flow", 15: "quality", 16: "integrated", 17: "portable", 18: "pacing", 19: "interpolation", 20: "generation", 23: "capture"}
 
 
@@ -123,7 +125,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     kind = KINDS[version]
     build = take(f"build={version} ")
     scene = build.split(" LSFG ", 1)[0]
-    if version in (25, 26, 27, 28):
+    if version in (25, 26, 27, 28, 29):
         require(scene == "SPONZA", "unknown display source")
     elif version == 23:
         require(scene == "MIXED", "missing application switch")
@@ -161,6 +163,11 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             require(profile["phase"] == index and profile["flow"] == flow, "flow plan mismatch")
             require(0 < profile["bytes"] == sizes.setdefault(flow, profile["bytes"]), "graph size drift")
             start.update(profile)
+        if version == 29:
+            deadline = fields("deadline", "phase feedback wake95 queue05 prime_late")
+            require(deadline["phase"] == index and deadline["feedback"] == int(not settings[1])
+                    and deadline["prime_late"] <= 2, "invalid deadline plan")
+            start.update(deadline)
         if version == 15:
             quality = fields("quality", "phase step frames samples error blend large squared ref_sig")
             detail = fields("detail", "phase edges gradient loss moving echo")
@@ -207,7 +214,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     require(all(sample[k] == mem[k] for k in ("hangar", "graph")),
                             "checkpoint allocation drift")
                     start["checkpoints"] += 1
-        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
+        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28, 29):
             rec = fields("recovery", "phase auto direct entries returns enter resume real_late")
             require(rec["phase"] == index and rec["auto"] == settings.pop(), "recovery plan")
             require(rec["real_late"] <= pairs and rec["entries"] == rec["returns"]
@@ -222,18 +229,22 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                 require(not any(rec[k] for k in ("direct", "entries", "enter", "resume")),
                         "unexpected mode change")
             start.update(rec)
-        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
+        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28, 29):
             pacer = fields("pacer", "phase samples low median high changes")
             require(pacer["phase"] == index and pacer["samples"] == pairs-1-start.get("direct", 0)
-                    and 7000 <= pacer["low"] <= pacer["median"] <= pacer["high"] <= 16000
+                    and 7000 <= pacer["low"] <= pacer["median"] <= pacer["high"] <= (22000 if version == 29 else 16000)
                     and pacer["changes"] < pacer["samples"]
                     and bool(pacer["changes"]) == (pacer["low"] != pacer["high"]), "invalid pacer")
             if settings[1]:
                 require(pacer["low"] == pacer["high"] == settings[1], "fixed delay changed")
+            elif version == 29:
+                require(7500 <= pacer["low"] <= 16000 <= pacer["high"] <= 20000
+                        and all(pacer[k] % 500 == 0 for k in ("low", "median", "high")),
+                        "invalid deadline feedback")
             else:
                 require(pacer["low"] <= 7500, "invalid initial delay")
             start.update(pacer)
-        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28, 29):
             guard = fields("guard", "phase enabled misses maximum margin")
             require(guard["phase"] == index and guard["enabled"] == settings.pop(),
                     "guard plan mismatch")
@@ -258,12 +269,12 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         require(start["mode"] == result["mode"] == mode and start["pairs"] == pairs
                 and start["repeat"] == repeat, "workload mismatch")
         mid = pairs-start.get("direct", 0) if mode else 0
-        if 19 <= version <= 25:
+        if 19 <= version <= 25 or version == 29:
             history = fields("interpolation", "phase completed seeded")
             require(history["phase"] == index and history["completed"] == mid
                     and history["seeded"] == 1 + start["returns"], "invalid interpolation history")
             start.update(history)
-        if 20 <= version <= 25:
+        if 20 <= version <= 25 or version == 29:
             stream = fields("generation", "phase confirmed midpoints direct ready")
             require(stream["phase"] == index and stream["confirmed"] == pairs
                     and stream["midpoints"] == mid and stream["direct"] == start["direct"]
@@ -386,12 +397,17 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     and work["render95"] <= start["first95"], "inconsistent frame timing")
             require(end[renderer] == mem[renderer] and end["graph"] == start.get("bytes", mem["graph"]),
                     "allocation drift")
-        if version == 14:
+        if version == 29:
+            require(start["direct"] == 0 and start["prime_late"] <= result["late"]
+                    and start["queue05"] <= result["max"] and start["wake95"] <= result["us"],
+                    "invalid X2 timing")
+            start["steady_late"] = result["late"] - start["prime_late"]
+        if version in (14, 29):
             require(real_grids.setdefault(pairs, work["real_sig"]) == work["real_sig"],
                     "source grid changed")
             require(mid_grids.setdefault((pairs, flow), work["mid_sig"]) == work["mid_sig"],
                     "midpoint replay changed")
-        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28, 29):
             require(start["misses"] <= result["late"], "excess guard events")
         if ((version in (13, 16, 17, 18, 19, 20, 23) and index in (2, 4, 6))
                 or (version == 11 and index in (2, 4, 6, 8))
@@ -419,7 +435,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 if __name__ == "__main__":
     try:
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in PLANS],
-                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23|--lab25|--lab26|--lab27|--lab28]")
+                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23|--lab25|--lab26|--lab27|--lab28|--lab29]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)
     except ValueError as error:
         sys.exit(str(error))

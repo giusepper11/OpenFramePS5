@@ -1,4 +1,20 @@
-#ifdef LAB_MULTI26
+#ifdef LAB_DEADLINE29
+#include "deadline.h"
+#define LAB_MEMORY_KEY "renderer"
+/* Fixed X2 stream. Zero selects flip feedback in the application. */
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard; } phases[]={
+    {PACED,90,0,0,7500,33,0,0},
+    {PACED,90,0,0,16000,33,0,0},
+    {PACED,90,0,0,18000,33,0,0},
+    {PACED,90,0,0,20000,33,0,0},
+    {PACED,90,0,0,21000,33,0,0},
+    {PACED,90,0,0,22000,33,0,0},
+    {PACED,300,0,0,7500,33,0,0},
+    {PACED,300,0,0,16000,33,0,0},
+    {PACED,300,0,0,0,33,0,0},
+    {PACED,300,0,0,0,33,0,0}
+};
+#elif defined(LAB_MULTI26)
 #define LAB_MEMORY_KEY "renderer"
 static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard,factor; } phases[]={
 #ifdef LAB_X2_28
@@ -179,6 +195,18 @@ static void summary(metrics *m,const lab_session *s,unsigned n,producer *p)
 {
     unsigned count=phases[phase].pairs;
     unsigned over=0;
+#ifdef LAB_DEADLINE29
+    /* Pair by input before any timing arrays are sorted. Exclude the
+     * unscheduled first pair from wake-up and queue wait statistics. */
+    static uint32_t wake[LAB_PAIRS],queue[LAB_PAIRS];
+    for (unsigned i=1;i<count;i++) {
+        wake[i-1]=(uint32_t)(p->produced[i+1]-p->render[i+1]-p->due[i+1]);
+        queue[i-1]=m->wait[2*i];
+    }
+    LOG("deadline phase=%u feedback=%u wake95=%u queue05=%u prime_late=%u\n",
+        phase,!phases[phase].delay,lab_percentile(wake,count-1,95),
+        lab_percentile(queue,count-1,5),(m->interval[0]>25025u)+(m->interval[1]>25025u));
+#endif
 #ifdef LAB_QUALITY15
     const lab_quality *q=&m->quality;
     LOG("quality phase=%u step=%u frames=%u samples=%u error=%u blend=%u large=%u squared=%llu ref_sig=%08x\n",
