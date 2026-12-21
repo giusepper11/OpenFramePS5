@@ -2,17 +2,18 @@
 #ifndef LAB_HOST
 #error Host fixture only
 #endif
-#include "provider.h"
+#include "stream.h"
 #include "../../display_pattern.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-int sceSystemServiceGetAppIdOfRunningBigApp(void) { return 1; }
+int test_app=1;
+int sceSystemServiceGetAppIdOfRunningBigApp(void) { return test_app; }
 int sceSystemServiceGetAppTitleId(int app,char *id)
 {
-    assert(app==1);
+    assert(app==test_app);
     strcpy(id,getenv("TEST_MISMATCH")?"PPSA00000":"PPSA01547");
     return 0;
 }
@@ -30,6 +31,7 @@ static uint32_t *data[4];
 static struct final_surface layer;
 static FILE *clip;
 static unsigned index34,flips;
+static unsigned seeded,retired;
 
 static VkMappedMemoryRange range(unsigned i)
 {
@@ -49,7 +51,7 @@ static int acquire(void *user,x2_pair *p)
     (void)user;
     if (index34==2) return 0;
     unsigned a=index34%2,b=1-a;
-    if (!index34) read_frame(a);
+    if (!index34 && !seeded) read_frame(a);
     read_frame(b);
     VK(vkResetCommandPool(ctx.device,pool,0));
     VkCommandBufferBeginInfo begin={.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -75,6 +77,29 @@ static int acquire(void *user,x2_pair *p)
         p->fixed_hud=&layer;
     }
     return 1;
+}
+
+int test_next(void *user,x2_frame *frame)
+{
+    if (!seeded) {
+        read_frame(0);
+        frame->color=(struct final_surface){ctx.device,buffers,1,0,LAB_W,LAB_H,
+                                            LAB_W*4,VK_FORMAT_B8G8R8A8_SRGB,1};
+        seeded=1;
+        return 1;
+    }
+    assert(retired==index34);
+    x2_pair pair={0};
+    int rc=acquire(user,&pair);
+    if (rc==1) *frame=(x2_frame){pair.b,pair.cmd,pair.mid,pair.fixed_hud};
+    return rc;
+}
+
+void test_retire(void *user,uint64_t session,uint64_t sequence)
+{
+    (void)user;
+    assert(session==1 && sequence==retired && flips==2*(retired+1));
+    retired++;
 }
 
 static int submit(void *user,const x2_pair *p)
@@ -136,12 +161,12 @@ static void release(void *user)
     vkDestroyDevice(ctx.device,NULL);
     vkDestroyInstance(instance,NULL);
     fclose(clip);
-    assert(!ctx.live && !ctx.allocated && flips==4);
+    assert(!ctx.live && !ctx.allocated && flips==4 && (!seeded || retired==2));
 }
 
 int lab34_connect(int app,x2_provider *p)
 {
-    assert(app==1);
+    assert(app==test_app);
     if (!getenv("TEST_CLIP")) return 0;
     clip=fopen(getenv("TEST_CLIP"),"rb");
     assert(clip);

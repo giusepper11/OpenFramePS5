@@ -1,9 +1,41 @@
 # Surface Lab 34 — cooperative X2 presenter
 
 The standalone ELF ran on PS5 Slim with GTA VI (PPSA01547 01.003.001)
-in the foreground. The default [provider](unavailable.c) reported
-`no-final-surface` and zero pairs. This is a title and build check.
-The ELF did not receive RAGE images or present generated frames.
+in the foreground. The [controller](channel.c) found no active OpenFrame
+offer for that application. The game did not supply images and no
+generated frames reached its display. The renderer library requires
+cooperation from the graphics owner. This build includes no RAGE plugin.
+
+## Surface provider
+
+[Swordpdf's FGNG LSFG notes](https://github.com/Swordpdf/ps5-fgng/blob/lsfg4/docs/LSFG4.md)
+describe using finished color frames as input. The [stream adapter](session.c)
+accepts one finished frame per call. A renderer that owns a compatible
+Vulkan device links `libopenframe34.a`, fills [x2_stream](stream.h) and
+calls `lab34_serve` on a serialized rendering path. Supply a dedicated
+context and exclusive use of the NGP executor for the session.
+
+The first call to `next` leases an already displayed seed. Each subsequent
+call supplies the new endpoint, a recording command buffer, a free
+midpoint target and optionally the new frame's static HUD. It must return
+1 for a frame, 0 for the end or a negative error. The adapter retains
+the previous color descriptor and backing allocation until both flips
+are acknowledged. Only then does it call `retire` on the old endpoint.
+The new endpoint becomes the next pair's first input. The owner's
+`drain` handles outstanding resources on failure and the last scanout
+on completion. If the offer expires before a request, the renderer
+retains ownership and no frame callbacks run.
+
+The renderer creates an exclusive, owner-only, 16 KiB POSIX shared
+memory object keyed by application ID. Only the request, format version,
+app ID, X2 factor, Flow 33 setting and result cross processes. The
+controller opens an existing offer once. It never creates a substitute.
+The owner waits up to 500 ten-millisecond polls and the controller waits
+up to 1,500. A client timeout does not retire GPU leases. The owner must
+bound its own waits. The creator unlinks its page on normal return.
+Use this channel only between trusted local participants. Same-user
+processes can report fabricated results. A receipt alone does not prove
+live RAGE integration or presentation.
 
 ## Static HUD experiment
 
@@ -32,20 +64,18 @@ composition, not visual improvement on a real game HUD.
 
 The [entry point](main.c) checks the foreground application and requests
 an owner-local Vulkan session. A title mismatch exits with status 1.
-With the default provider a matching title exits with status 2 and
-`provider=none reason=no-final-surface pairs=0` before opening the GPU.
-This reports a build capability, not a runtime search for game buffers.
+Status 2 means no matching offer was visible. Status 5 indicates an
+invalid offer, 6 a timeout and 7 a transport failure. This check looks
+only for an explicit OpenFrame publication.
 The ELF does not launch, close or modify a title. It does not replace
 the Hangar image or sample global display counters.
 On PS5 the ELF also writes its last outcome to
 `/data/openframe/lab34-status.txt` when the directory is writable.
 Check freshness before attributing the file to a run.
 
-A cooperating renderer needs to implement [lab34_connect](provider.h)
-and supply a local context with the RADV dispatch table and memory
-properties initialized. A separate process must first transfer images
-and synchronize ownership through a supported mechanism. Vulkan handles
-and pointers are process-local. The interface does not perform that transfer.
+Both the stream and optional in-process [pair provider](provider.h)
+use a local context with the RADV dispatch table and memory properties
+initialized. Vulkan handles, pointers and pixel data stay in the owner.
 
 1. Present the seed and supply one session of contiguous pairs. Each
    pair has two ready linear BGRA8 sRGB buffers at 1080p or UHD, a
@@ -79,8 +109,10 @@ bash games/present/lab34/build.sh build/lab34-local
 bash games/present/lab34/check.sh build/lab34-local
 ```
 
-The optional `OF_LAB34_PROVIDER` selects a trusted provider source file
-at link time. The host tests use their own [test provider](test_provider.c).
+The default build emits `OpenFrame34.elf` and `libopenframe34.a`.
+The optional `OF_LAB34_PROVIDER` instead selects a trusted in-process
+source file implementing `lab34_connect` at link time. The host tests
+use their own [test provider](test_provider.c).
 It simulates title and display events and runs actual Vulkan commands
 with the first three decoded images of each capture. The captures were
 recorded under PPSA38500. The simulated ID is only a routing fixture.
@@ -91,9 +123,15 @@ The PS5 cross-build produced an x86-64 position-independent ELF with
 the NGP record and completion functions linked. The uploaded ELF matched
 the local SHA-256 on readback. The game was in the foreground immediately
 before and after the launch. A fresh report contained
-`lab=34 target=PPSA01547 provider=none reason=no-final-surface pairs=0 exit=2`.
+`lab=34 target=PPSA01547 path=control flow=33 requested_factor=2 pairs=0 reason=no-offer exit=2`.
 The temporary ELF and report were removed after verification. No gameplay
 scene was verified.
+
+The [two-process host test](test_stream.c) used two consecutive pairs
+from each clip. It verified that the first lease retired only after
+both simulated flips, the second pair reused the retained endpoint,
+and the offer disappeared after shutdown. It also rejected a wrong
+app ID, short or uninitialized page and duplicate publisher.
 
 On host software Vulkan each of the four raw 1080p midpoints differed
 from both sources and their simple average. The output checks above
