@@ -1,0 +1,175 @@
+/* Host only. Real Vulkan submissions, simulated title and display events. */
+#ifndef LAB_HOST
+#error Host fixture only
+#endif
+#include "provider.h"
+#include "../../display_pattern.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int sceSystemServiceGetAppIdOfRunningBigApp(void) { return 1; }
+int sceSystemServiceGetAppTitleId(int app,char *id)
+{
+    assert(app==1);
+    strcpy(id,getenv("TEST_MISMATCH")?"PPSA00000":"PPSA01547");
+    return 0;
+}
+
+#define VK(call) assert((call)==VK_SUCCESS)
+enum { BYTES=LAB_W*LAB_H*4 };
+static struct radv_context ctx;
+static VkInstance instance;
+static VkQueue queue;
+static VkCommandPool pool;
+static VkCommandBuffer cmd;
+static VkFence fence;
+static struct radv_resource buffers[3];
+static uint32_t *data[3];
+static FILE *clip;
+static unsigned index34,flips;
+
+static VkMappedMemoryRange range(unsigned i)
+{
+    return (VkMappedMemoryRange){.sType=VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory=buffers[i].memory,.size=VK_WHOLE_SIZE};
+}
+
+static void read_frame(unsigned i)
+{
+    assert(fread(data[i],1,BYTES,clip)==BYTES);
+    VkMappedMemoryRange r=range(i);
+    VK(vkFlushMappedMemoryRanges(ctx.device,1,&r));
+}
+
+static int acquire(void *user,x2_pair *p)
+{
+    (void)user;
+    if (index34==2) return 0;
+    unsigned a=index34%2,b=1-a;
+    if (!index34) read_frame(a);
+    read_frame(b);
+    VK(vkResetCommandPool(ctx.device,pool,0));
+    VkCommandBufferBeginInfo begin={.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VK(vkBeginCommandBuffer(cmd,&begin));
+    p->a=(struct final_surface){ctx.device,buffers+a,1,index34,LAB_W,LAB_H,
+                                LAB_W*4,VK_FORMAT_B8G8R8A8_SRGB,1};
+    p->b=p->a;
+    p->b.resource=buffers+b;
+    p->b.sequence=++index34;
+    p->device=ctx.device;
+    p->cmd=cmd;
+    p->mid=buffers+2;
+    return 1;
+}
+
+static int submit(void *user,const x2_pair *p)
+{
+    (void)user;
+    VkMemoryBarrier ready={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT,.dstAccessMask=VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(p->cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_HOST_BIT,0,1,&ready,0,NULL,0,NULL);
+    VK(vkEndCommandBuffer(p->cmd));
+    VkSubmitInfo info={.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount=1,.pCommandBuffers=&p->cmd};
+    VK(vkResetFences(ctx.device,1,&fence));
+    VK(vkQueueSubmit(queue,1,&info,fence));
+    VK(vkWaitForFences(ctx.device,1,&fence,VK_TRUE,120000000000ull));
+    return 1;
+}
+
+static uint64_t display(void *user,const x2_pair *p,int kind)
+{
+    (void)user;
+    assert(kind==(flips%2?REAL:MID) && p->b.sequence==flips/2+1);
+    if (kind==MID) {
+        VkMappedMemoryRange r=range(2);
+        VK(vkInvalidateMappedMemoryRanges(ctx.device,1,&r));
+        const uint32_t *linear=ngp_pixels();
+        assert(linear && memcmp(linear,data[0],BYTES) && memcmp(linear,data[1],BYTES));
+        unsigned different=0;
+        for (unsigned y=0;y<LAB_H;y++) for (unsigned x=0;x<LAB_W;x++) {
+            unsigned i=y*LAB_W+x,a=data[0][i],b=data[1][i];
+            assert(linear[i]==data[2][display_tile(x,y,LAB_COLS)]);
+            different+=linear[i]!=((a&b)+(((a^b)&0xfefefefeu)>>1));
+        }
+        assert(different);
+        printf("host simulated display pair=%u pixels_different_from_average=%u\n",index34,different);
+    }
+    return ++flips;
+}
+
+static int drain(void *user)
+{
+    (void)user;
+    VK(vkDeviceWaitIdle(ctx.device));
+    return 1;
+}
+
+static void release(void *user)
+{
+    (void)user;
+    for (unsigned i=0;i<3;i++) {
+        vkUnmapMemory(ctx.device,buffers[i].memory);
+        radv_release(&ctx,buffers+i);
+    }
+    vkDestroyFence(ctx.device,fence,NULL);
+    vkDestroyCommandPool(ctx.device,pool,NULL);
+    vkDestroyDevice(ctx.device,NULL);
+    vkDestroyInstance(instance,NULL);
+    fclose(clip);
+    assert(!ctx.live && !ctx.allocated && flips==4);
+}
+
+int lab34_connect(int app,x2_provider *p)
+{
+    assert(app==1);
+    if (!getenv("TEST_CLIP")) return 0;
+    clip=fopen(getenv("TEST_CLIP"),"rb");
+    assert(clip);
+    VkApplicationInfo application={.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        .apiVersion=VK_API_VERSION_1_2};
+    VkInstanceCreateInfo init={.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        .pApplicationInfo=&application};
+    VK(vkCreateInstance(&init,NULL,&instance));
+    uint32_t n=1;
+    VkPhysicalDevice physical;
+    VkResult rc=vkEnumeratePhysicalDevices(instance,&n,&physical);
+    assert((rc==VK_SUCCESS || rc==VK_INCOMPLETE) && n);
+    VkQueueFamilyProperties families[32];
+    n=32;
+    vkGetPhysicalDeviceQueueFamilyProperties(physical,&n,families);
+    unsigned family=0;
+    while (family<n && !(families[family].queueFlags&VK_QUEUE_COMPUTE_BIT)) family++;
+    assert(family<n);
+    float priority=1;
+    VkDeviceQueueCreateInfo qc={.sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .queueFamilyIndex=family,.queueCount=1,.pQueuePriorities=&priority};
+    VkDeviceCreateInfo dc={.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .queueCreateInfoCount=1,.pQueueCreateInfos=&qc};
+    VK(vkCreateDevice(physical,&dc,NULL,&ctx.device));
+    vkGetPhysicalDeviceMemoryProperties(physical,&ctx.memory);
+    vkGetDeviceQueue(ctx.device,family,0,&queue);
+#define LOAD(name) ctx.name=vk##name;
+    RADV_FUNCTIONS(LOAD)
+#undef LOAD
+    VkCommandPoolCreateInfo pc={.sType=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .queueFamilyIndex=family};
+    VK(vkCreateCommandPool(ctx.device,&pc,NULL,&pool));
+    VkCommandBufferAllocateInfo alloc={.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool=pool,.commandBufferCount=1};
+    VK(vkAllocateCommandBuffers(ctx.device,&alloc,&cmd));
+    VkFenceCreateInfo fc={.sType=VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VK(vkCreateFence(ctx.device,&fc,NULL,&fence));
+    for (unsigned i=0;i<3;i++) {
+        VK(radv_allocate(&ctx,buffers+i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_FORMAT_UNDEFINED,(VkExtent3D){0},i==2?LAB_WORDS*4:BYTES));
+        void *mapped;
+        VK(vkMapMemory(ctx.device,buffers[i].memory,0,VK_WHOLE_SIZE,0,&mapped));
+        data[i]=mapped;
+    }
+    *p=(x2_provider){NULL,&ctx,vkGetDeviceProcAddr,acquire,submit,display,drain,release};
+    return 1;
+}

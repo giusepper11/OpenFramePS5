@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 34](lab34/README.md) builds a standalone X2 ELF with a
+cooperative renderer interface. A live RAGE provider is still missing.
+
 [Surface Lab 33](surface33.md) measures X2 stability and reconstruction
 error against held-out frames from both GTA VI captures.
 
