@@ -1,5 +1,5 @@
 #define VK_NO_PROTOTYPES
-#include "provider.h"
+#include "hud.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -14,7 +14,7 @@ static int target(int app)
            !memcmp(title,"PPSA01547",sizeof "PPSA01547");
 }
 
-static int run(int app,x2_provider *p,x2_owner *o)
+static int run(int app,x2_provider *p,x2_owner *o,struct radv_pass *hud)
 {
     if (!p->context || !p->context->device || !p->resolve || !p->acquire ||
         !p->submit_and_wait || !p->present_and_wait || !p->drain || !p->close) return 0;
@@ -24,8 +24,9 @@ static int run(int app,x2_provider *p,x2_owner *o)
         x2_pair pair={0};
         int result=p->acquire(p->user,&pair);
         if (!result) return o->pairs!=0;
-        if (result!=1 || !target(app) ||
+        if (result!=1 || !target(app) || !valid_hud(&pair) ||
             !x2_record(o,pair.cmd,&pair.a,&pair.b,pair.device,pair.mid) ||
+            !record_hud(p,hud,&pair) ||
             !p->submit_and_wait(p->user,&pair) || !x2_completed(o)) return 0;
         const int kinds[]={MID,REAL};
         for (unsigned i=0;i<2;i++) {
@@ -37,27 +38,42 @@ static int run(int app,x2_provider *p,x2_owner *o)
     return o->pairs==120;
 }
 
+static int report(int code,const char *message)
+{
+    puts(message);
+#ifndef LAB_HOST
+    /* A launcher may not forward stdout. Publish only the lab outcome. */
+    FILE *file=fopen("/data/openframe/lab34-status.txt","w");
+    if (file) {
+        fprintf(file,"%s exit=%d\n",message,code);
+        fclose(file);
+    }
+#endif
+    return code;
+}
+
 int main(void)
 {
     int app=sceSystemServiceGetAppIdOfRunningBigApp();
     x2_provider p={0};
     x2_owner o={0};
+    struct radv_pass hud={0};
     if (!target(app)) {
-        puts("lab=34 target=unmatched pairs=0");
-        return 1;
+        return report(1,"lab=34 target=unmatched pairs=0");
     }
     if (lab34_connect(app,&p)!=1) {
-        puts("lab=34 target=PPSA01547 provider=none reason=no-final-surface pairs=0");
-        return 2;
+        if (!target(app)) return report(1,"lab=34 target=changed pairs=0");
+        return report(2,"lab=34 target=PPSA01547 provider=none reason=no-final-surface pairs=0");
     }
-    int ok=run(app,&p,&o);
+    int ok=run(app,&p,&o,&hud);
     if (!p.drain || !p.drain(p.user)) {
-        puts("lab=34 error=unresolved-owner-leases");
-        return 3;
+        return report(3,"lab=34 error=unresolved-owner-leases");
     }
+    if (hud.pipeline) radv_retire(p.context,&hud);
     ngp_close();
     if (p.close) p.close(p.user);
-    printf("lab=34 target=PPSA01547 flow=33 requested_factor=2 pairs=%llu complete=%d\n",
-           (unsigned long long)o.pairs,ok);
-    return ok?0:4;
+    char message[128];
+    snprintf(message,sizeof message,"lab=34 target=PPSA01547 flow=33 requested_factor=2 pairs=%llu complete=%d",
+             (unsigned long long)o.pairs,ok);
+    return report(ok?0:4,message);
 }

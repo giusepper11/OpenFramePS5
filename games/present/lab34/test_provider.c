@@ -25,8 +25,9 @@ static VkQueue queue;
 static VkCommandPool pool;
 static VkCommandBuffer cmd;
 static VkFence fence;
-static struct radv_resource buffers[3];
-static uint32_t *data[3];
+static struct radv_resource buffers[4];
+static uint32_t *data[4];
+static struct final_surface layer;
 static FILE *clip;
 static unsigned index34,flips;
 
@@ -61,6 +62,18 @@ static int acquire(void *user,x2_pair *p)
     p->device=ctx.device;
     p->cmd=cmd;
     p->mid=buffers+2;
+    if (index34==2) {
+        /* Synthetic opaque text strokes, partially transparent surrounds
+         * and an unmasked moving map area. No game-provided mask. */
+        memset(data[3],0,BYTES);
+        for (unsigned y=32;y<88;y++) for (unsigned x=32;x<240;x++)
+            data[3][y*LAB_W+x]=x%4?0x80abcdefu:0xff123456u;
+        VkMappedMemoryRange r=range(3);
+        VK(vkFlushMappedMemoryRanges(ctx.device,1,&r));
+        layer=p->b;
+        layer.resource=buffers+3;
+        p->fixed_hud=&layer;
+    }
     return 1;
 }
 
@@ -89,14 +102,17 @@ static uint64_t display(void *user,const x2_pair *p,int kind)
         VK(vkInvalidateMappedMemoryRanges(ctx.device,1,&r));
         const uint32_t *linear=ngp_pixels();
         assert(linear && memcmp(linear,data[0],BYTES) && memcmp(linear,data[1],BYTES));
-        unsigned different=0;
+        unsigned different=0,protected=0;
         for (unsigned y=0;y<LAB_H;y++) for (unsigned x=0;x<LAB_W;x++) {
             unsigned i=y*LAB_W+x,a=data[0][i],b=data[1][i];
-            assert(linear[i]==data[2][display_tile(x,y,LAB_COLS)]);
+            int fixed=index34==2 && y>=32 && y<88 && x>=32 && x<240 && x%4==0;
+            assert((fixed?0xff123456u:linear[i])==data[2][display_tile(x,y,LAB_COLS)]);
+            protected+=fixed;
             different+=linear[i]!=((a&b)+(((a^b)&0xfefefefeu)>>1));
         }
         assert(different);
-        printf("host simulated display pair=%u pixels_different_from_average=%u\n",index34,different);
+        printf("host simulated display pair=%u protected=%u pixels_different_from_average=%u\n",
+               index34,protected,different);
     }
     return ++flips;
 }
@@ -111,7 +127,7 @@ static int drain(void *user)
 static void release(void *user)
 {
     (void)user;
-    for (unsigned i=0;i<3;i++) {
+    for (unsigned i=0;i<4;i++) {
         vkUnmapMemory(ctx.device,buffers[i].memory);
         radv_release(&ctx,buffers+i);
     }
@@ -163,7 +179,7 @@ int lab34_connect(int app,x2_provider *p)
     VK(vkAllocateCommandBuffers(ctx.device,&alloc,&cmd));
     VkFenceCreateInfo fc={.sType=VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     VK(vkCreateFence(ctx.device,&fc,NULL,&fence));
-    for (unsigned i=0;i<3;i++) {
+    for (unsigned i=0;i<4;i++) {
         VK(radv_allocate(&ctx,buffers+i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                          VK_FORMAT_UNDEFINED,(VkExtent3D){0},i==2?LAB_WORDS*4:BYTES));
         void *mapped;

@@ -1,0 +1,12 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "../tile.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Fixed { uint pixels[]; };
+layout(std430,binding=1) writeonly buffer Mid { uint tiled[]; };
+void main()
+{
+    uvec2 p=gl_GlobalInvocationID.xy;
+    uint color=pixels[p.y*1920u+p.x];
+    if ((color>>24)==255u) tiled[tile(p.x,p.y)]=color;
+}

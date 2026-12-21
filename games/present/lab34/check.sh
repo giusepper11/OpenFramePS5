@@ -9,7 +9,7 @@ cc=("${CC:-cc}" -std=c99 -O2 -Wall -Wextra -Werror -DLAB_HOST -DLAB_FLOW14
     -DLAB_INTEGRATED16 -I"$out" -I"$radv" -I"${VULKAN_INCLUDE:-/usr/include}")
 "${cc[@]}" "$here/test_owner.c" -o "$out/test-owner"
 "$out/test-owner"
-"${cc[@]}" "$here/main.c" "$here/test_provider.c" "$here/../ngp.c" "$radv/pass.c" \
+"${cc[@]}" "$here/main.c" "$here/hud.c" "$here/test_provider.c" "$here/../ngp.c" "$radv/pass.c" \
     -l:libvulkan.so.1 -o "$out/test-provider"
 unset TEST_CLIP TEST_MISMATCH
 rc=0

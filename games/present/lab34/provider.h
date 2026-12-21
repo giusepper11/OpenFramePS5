@@ -9,6 +9,9 @@ typedef struct {
     VkCommandBuffer cmd;
     VkDevice device;
     const struct radv_resource *mid;
+    /* Optional 1080p BGRA8 layer for the newer endpoint. Only alpha 255
+     * requests a replacement. The owner marks moving UI as transparent. */
+    const struct final_surface *fixed_hud;
 } x2_pair;
 
 typedef struct {

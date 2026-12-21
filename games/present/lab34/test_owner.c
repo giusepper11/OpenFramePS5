@@ -1,4 +1,4 @@
-#include "owner.h"
+#include "hud.h"
 #include <assert.h>
 
 static int fail_record,fail_completion,records;
@@ -27,6 +27,27 @@ int main(void)
     struct final_surface b=a;
     b.sequence=1;
     b.resource=r+1;
+    struct radv_resource layer=r[0];
+    layer.buffer=(VkBuffer)(uintptr_t)4;
+    struct final_surface h=b;
+    h.resource=&layer;
+    x2_pair pair={.device=device,.a=a,.b=b,.mid=r+2};
+    assert(valid_hud(&pair));
+    pair.fixed_hud=&h;
+    assert(valid_hud(&pair));
+    h.sequence=0;
+    assert(!valid_hud(&pair));
+    h.sequence=1;
+    h.session++;
+    assert(!valid_hud(&pair));
+    h.session--;
+    h.ready=0;
+    assert(!valid_hud(&pair));
+    h.ready=1;
+    for (unsigned i=0;i<3;i++) {
+        h.resource=r+i;
+        assert(!valid_hud(&pair));
+    }
     assert(!x2_completed(&o) && !x2_displayed(&o,7,1,MID,1));
     assert(!x2_record(&o,cmd,&a,&b,device,r));
     assert(!x2_record(&o,cmd,&a,&b,VK_NULL_HANDLE,r+2));

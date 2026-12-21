@@ -1,10 +1,32 @@
 # Surface Lab 34 — cooperative X2 presenter
 
-**Status:** the PS5 ELF builds. The default [provider](unavailable.c)
-returns unavailable. No live RAGE provider is included and no GTA VI
-presentation was verified in this lab. The system title ID identifies
-the requested application, not its engine, renderer ABI or version.
-The target registered on the test console was PPSA01547 01.003.001.
+The standalone ELF ran on PS5 Slim with GTA VI (PPSA01547 01.003.001)
+in the foreground. The default [provider](unavailable.c) reported
+`no-final-surface` and zero pairs. This is a title and build check.
+The ELF did not receive RAGE images or present generated frames.
+
+## Static HUD experiment
+
+[Lilpez's LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen) describes
+separate handling of fixed text and moving map elements. This informed
+an independent optional [composition pass](hud.comp). The lab does not
+implement LPZ Guard or XRS Sync. The community port's frame rates remain
+unverified here.
+
+A cooperating owner can supply `fixed_hud` for the newer endpoint. Use a
+separate, ready, linear 1920 × 1080 BGRA8 sRGB storage buffer with matching
+device, session and sequence. Mark only fully covered static pixels with
+alpha 255. Every other alpha leaves the generated pixel unchanged. This
+binary selection deliberately excludes translucent backgrounds and lets
+the owner keep moving icons unmasked. The owner supplies the classification
+and keeps the layer visible and alive until the submission fence. Without
+a layer the presenter skips the pass.
+
+Host Vulkan tests exercised an unmasked pair and a synthetic mask on a
+second pair for each Lab 32 clip. Each mask selected 2,912 pixels. Every
+selected output matched the supplied color and every unselected output
+matched the unmodified linear LSFG readback after untile. This checks
+composition, not visual improvement on a real game HUD.
 
 ## What the ELF can do
 
@@ -15,6 +37,9 @@ With the default provider a matching title exits with status 2 and
 This reports a build capability, not a runtime search for game buffers.
 The ELF does not launch, close or modify a title. It does not replace
 the Hangar image or sample global display counters.
+On PS5 the ELF also writes its last outcome to
+`/data/openframe/lab34-status.txt` when the directory is writable.
+Check freshness before attributing the file to a run.
 
 A cooperating renderer needs to implement [lab34_connect](provider.h)
 and supply a local context with the RADV dispatch table and memory
@@ -63,10 +88,16 @@ recorded under PPSA38500. The simulated ID is only a routing fixture.
 ## Verification
 
 The PS5 cross-build produced an x86-64 position-independent ELF with
-the NGP record and completion functions linked. On host software Vulkan,
-all four generated 1080p images matched the linear readback pixel for
-pixel after untile. Each differed from both sources and their simple
-average. No-provider and mismatched-title tests both reported zero
+the NGP record and completion functions linked. The uploaded ELF matched
+the local SHA-256 on readback. The game was in the foreground immediately
+before and after the launch. A fresh report contained
+`lab=34 target=PPSA01547 provider=none reason=no-final-surface pairs=0 exit=2`.
+The temporary ELF and report were removed after verification. No gameplay
+scene was verified.
+
+On host software Vulkan each of the four raw 1080p midpoints differed
+from both sources and their simple average. The output checks above
+include the optional HUD pass. No-provider and mismatched-title tests both reported zero
 pairs. The [state tests](test_owner.c) also rejected unready sources,
 aliasing, insufficient output storage, failed completion, stale tags,
 incorrect session or sequence, and reversed display order.

@@ -53,11 +53,12 @@ enable FG in retail games. [Host requirements](docs/fg-compatibility.md)
 
 ## Community contributions and technical references
 
-We thank the authors and contributors of two projects that informed our
+We thank the authors and contributors of three projects that informed our
 research into doubling the display frame rate (X2) in GTA VI on PS5.
 
 - **[HSgod and the ViceTuner contributors](https://github.com/HSgod/ViceTuner#frame-generation)** document how Smooth 2x uses the game's motion vectors and depth to interpolate frames and how Low-Latency 2x predicts the next view.
 - **[Swordpdf and the FGNG contributors](https://github.com/Swordpdf/ps5-fgng)** document how [LSFG 4.0](https://github.com/Swordpdf/ps5-fgng/blob/lsfg4/docs/LSFG4.md) works from finished frames alone and where that approach can introduce artifacts in the HUD and across scene cuts.
+- **[Lilpez and the LPZ Framegen contributors](https://github.com/Lilpez/LPZ-Framegen)** describe how Guard treats stationary text separately from moving HUD elements. This distinction informed the [Lab 34 static HUD experiment](games/present/lab34/README.md#static-hud-experiment).
 
 Our [FGNG compatibility audit](games/present/fgng-audit.md) separates
 third-party reports from what we verified on our PS5.
