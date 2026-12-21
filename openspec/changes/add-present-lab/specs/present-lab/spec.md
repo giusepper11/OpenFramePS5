@@ -267,3 +267,27 @@ without changing the public X2 generation stream.
 
 - **WHEN** the factor is outside 2 through 4 or a submission or fractional sequence is unfinished
 - **THEN** the viewer rejects the change without discarding the active sequence
+
+### Requirement: Fractional reference measurements
+
+The experimental viewer SHALL compare each X2, X3 and X4 generated
+frame with a separately rendered Sponza reference at the same time
+for both normal and accelerated motion.
+
+#### Scenario: Reference ownership
+
+- **WHEN** the producer prepares an adjacent source pair
+- **THEN** it samples intermediate reference renders before publishing the newer endpoint
+- **AND** only the two endpoints enter generation
+- **AND** the viewer scores the generated output before drawing the diagnostic overlay
+
+#### Scenario: Known visibility changes
+
+- **WHEN** the opaque synthetic panel moves across the reference grid
+- **THEN** the viewer counts newly covered and newly revealed samples separately
+- **AND** it reports absolute color error against the reference, a phase-weighted blend baseline and an endpoint echo indicator
+
+#### Scenario: Matched midpoint
+
+- **WHEN** X2 and X4 replay the same motion step
+- **THEN** analysis rejects a mismatched half-step reference signature, error totals or visibility counts

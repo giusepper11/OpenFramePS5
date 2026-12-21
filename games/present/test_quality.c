@@ -1,4 +1,4 @@
-#include "quality.h"
+#include "fraction.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -16,6 +16,14 @@ int main(void)
     s.shadow=s.truth;
     lab_measure(&q,&s,0xffffff,0);
     assert(q.reflected==2 && q.temporal==1 && q.reflection==384);
-    puts("Synthetic midpoint quality checks passed");
+    fraction_stats f={0};
+    assert(panel_left(1,1,3)==192 && panel_left(1,3,4)==202);
+    assert(panel(160,300,160) && !panel(352,300,160) && !panel(160,780,160));
+    fraction_measure(&f,1,3,0,0xffffff,0x555555,0x555555,0,1);
+    assert(!f.error && !f.blend && f.covered==1 && !f.cover_error && !f.echo);
+    fraction_measure(&f,3,4,0,0xffffff,0xbfbfbf,0xffffff,1,0);
+    assert(f.samples==2 && f.moving==2 && f.echo==1 && f.error==192);
+    assert(!f.blend && f.revealed==1 && f.reveal_error==192);
+    puts("Synthetic midpoint and fractional quality checks passed");
     return 0;
 }

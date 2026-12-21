@@ -27,27 +27,27 @@ def fixture(version=9):
                    "error=2894400 blend=5788800 large=0 squared=2894400 ref_sig=a1234567")
             yield f"detail phase={phase} edges=100 gradient=100 loss=2 moving=80 echo=1"
             yield f"reflection phase={phase} reflected=55 reflection=165 temporal=50 variation=10"
-        if version in (16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (16, 17, 18, 19, 20, 23, 25, 26, 27):
             flow = 25 if version == 25 and 1 <= phase <= 5 else 33
             yield f"profile phase={phase} flow={flow} bytes={graph}"
             if pairs == 5400:
                 for source in range(900, 5401, 900):
                     yield (f"sample phase={phase} id={source} entries={source//300} "
                            f"returns={source//300} hangar=500 graph={graph}")
-        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26, 27):
             cycles = pairs//300 if settings[2] and repeat == 300 else 0
             mid -= cycles*130
             yield (f"recovery phase={phase} auto={settings[2]} direct={cycles*130} "
                    f"entries={cycles} returns={cycles} enter={62 if cycles else 0} "
                    f"resume={192 if cycles else 0} real_late=1")
-        if version == 26:
-            mid *= phase + 1
+        if version in (26, 27):
+            mid *= phase % 3 + 1
         total += pairs + mid + 1
-        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26, 27):
             delay = settings[1]
-            yield (f"pacer phase={phase} samples={(pairs if version == 26 else mid)-1} low={delay or 7000} "
+            yield (f"pacer phase={phase} samples={(pairs if version in (26, 27) else mid)-1} low={delay or 7000} "
                    f"median={delay or 8000} high={delay or 9000} changes={0 if delay else 12}")
-        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27):
             yield f"guard phase={phase} enabled={settings[2]} misses=0 maximum=0 margin=0"
         if version >= 10:
             yield (f"latency phase={phase} lighting={settings[0]} delay={settings[1]} "
@@ -57,7 +57,7 @@ def fixture(version=9):
         grid = "abcd1234"
         if version == 23 and 3 <= phase <= 6:
             grid = "559a76e2" if pairs == 300 else "99b2b76a"
-        last = ("123456ab", "abcdef12", "11112222")[phase] if version == 26 else "123456ab"
+        last = ("123456ab", "abcdef12", "11112222")[phase % 3] if version in (26, 27) else "123456ab"
         yield (f"work phase={phase} render50=9000 render95=10000 over=0 mid95={8000 if mid else 0} "
                f"age95=12000 blocked=0 changed={pairs} distinct={mid} real_sig={grid} mid_sig={last}")
         yield f"resident phase={phase} hangar=500 graph={graph}"
@@ -71,23 +71,46 @@ def fixture(version=9):
             span = 0 if lab == 21 else (pairs * 1000000 + 29) // 30
             yield (f"capture phase={phase} lab={lab} frames={n} verified={n} "
                    f"ticks={span*30//1000000} span={span}")
-        if version == 26:
-            first = ("123456ab", "11113333", "11114444")[phase]
-            second = ("00000000", last, "123456ab")[phase]
-            third = last if phase == 2 else "00000000"
-            yield (f"multi phase={phase} factor={phase+2} unique=120 first={first} "
-                   f"second={second} third={third} p1=7100 p2={800 if phase else 0} "
-                   f"p3={800 if phase == 2 else 0}")
+        if version in (26, 27):
+            first = ("123456ab", "11113333", "11114444")[phase % 3]
+            second = ("00000000", last, "123456ab")[phase % 3]
+            third = last if phase % 3 == 2 else "00000000"
+            yield (f"multi phase={phase} factor={phase%3+2} unique={pairs} first={first} "
+                   f"second={second} third={third} p1=7100 p2={800 if phase % 3 else 0} "
+                   f"p3={800 if phase % 3 == 2 else 0}")
         if version == 25:
             width = 1920 if phase < 6 else (1280, 1600, 1920)[(phase-6)//2]
             yield (f"display phase={phase} lab={24 if phase < 6 else 25} width={width} "
                    f"height={width*9//16} fps={30 if dt == 33366 else 60} budget=13500 work=18000 next=25")
+        if version == 27:
+            factor = phase % 3 + 2
+            step = 12 if phase < 3 else 48
+            for j in range(1, factor):
+                count = (1, 1, 2)[j-1] if factor == 4 else j
+                n = 1440 * count
+                sig = step * 100 + step * j // factor
+                yield (f"fraction phase={phase} step={step} part={j} frames=48 samples=771840 "
+                       f"error=800000 blend=900000 moving=1000 echo=4 ref_sig={sig:08x}")
+                yield (f"panel phase={phase} part={j} covered={n} cover_error=800 "
+                       f"revealed={n} reveal_error=400")
     slots = [(total + 2 - i) // 3 for i in range(3)]
     yield f"handoff buffers=3 slots={slots[0]}/{slots[1]}/{slots[2]}/0 retired={total-1} blank=confirmed"
     yield "COMPLETE requesting shell exit"
 
 
 class Lab9(unittest.TestCase):
+    def test_fractions(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(27)).replace(
+            "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")
+        _, rows = analyze(log.splitlines(), version=27)
+        self.assertEqual(len(rows), 12)
+        for old, new in (("step=48", "step=12"), ("covered=1440", "covered=2880"),
+                         ("echo=4", "echo=1001"), ("samples=771840", "samples=0"),
+                         ("error=800000", "error=800001"), ("ref_sig=000004b6", "ref_sig=deadbeef")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                self.assertIn(old, log)
+                analyze(log.replace(old, new, 1).splitlines(), version=27)
+
     def test_multi(self):
         log = "".join("[PresentLab] " + line + "\n" for line in fixture(26)).replace(
             "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")

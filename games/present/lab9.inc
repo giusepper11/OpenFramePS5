@@ -1,9 +1,18 @@
 #ifdef LAB_MULTI26
 #define LAB_MEMORY_KEY "renderer"
 static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard,factor; } phases[]={
+#ifdef LAB_REFERENCE27
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,3},
+    {PACED,48,0,0,7500,33,0,0,4},
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,3},
+    {PACED,48,0,0,7500,33,0,0,4}
+#else
     {PACED,120,0,0,7500,33,0,0,2},
     {PACED,120,0,0,7500,33,0,0,3},
     {PACED,120,0,0,7500,33,0,0,4}
+#endif
 };
 #elif defined(LAB_DISPLAY25)
 #include <openframe/display.h>

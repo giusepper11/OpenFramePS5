@@ -139,6 +139,9 @@ typedef struct {
     unsigned counts[3], late, fallback, signature, changed;
 #ifdef LAB_NGP
 #ifdef LAB_MULTI26
+#ifdef LAB_REFERENCE27
+    fraction_stats quality27[3];
+#endif
     unsigned grid[3],unique;
     uint32_t cost[3][LAB_PAIRS];
 #endif
@@ -292,6 +295,9 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             m->mid_time[m->counts[MID]]=(uint32_t)(finished-begin);
             m->mid_signature=lab_signature(out);
 #ifdef LAB_MULTI26
+#ifdef LAB_REFERENCE27
+            if (!fraction_score(&m->quality27[part-1],f.b,part,out,m->mid_signature)) return 0;
+#endif
             m->cost[part-1][f.b-1]=(uint32_t)(finished-begin);
             m->grid[part-1]=m->mid_signature;
             if (final_added) {
@@ -520,6 +526,10 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         unsigned lab=phase<3?21:phase<7?22:23;
         bridge_application(lab);
 #endif
+#ifdef LAB_REFERENCE27
+        unsigned step=phase<3?12:48;
+        if (!fraction_begin(phases[phase].factor,step)) return 0;
+#endif
         if (!bridge_phase(phases[phase].pairs,phases[phase].repeat)) return 0;
 #ifdef LAB_QUALITY15
         quality_begin(phases[phase].step);
@@ -590,6 +600,16 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         LOG("display phase=%u lab=%u width=%u height=%u fps=%u budget=%u work=%u next=%u\n",
             phase,phases[phase].flow?25:24,w,h,fps,budget,render95+mid95,selected);
 #endif
+#ifdef LAB_REFERENCE27
+        for (unsigned j=0;j<x-1;j++) {
+            const fraction_stats *q=&m.quality27[j];
+            if (q->frames!=count) return 0;
+            LOG("fraction phase=%u step=%u part=%u frames=%u samples=%u error=%u blend=%u moving=%u echo=%u ref_sig=%08x\n",
+                phase,step,j+1,q->frames,q->samples,q->error,q->blend,q->moving,q->echo,q->signature);
+            LOG("panel phase=%u part=%u covered=%u cover_error=%u revealed=%u reveal_error=%u\n",
+                phase,j+1,q->covered,q->cover_error,q->revealed,q->reveal_error);
+        }
+#endif
         /* The last slot stays on screen while the next phase primes history. */
         slot=(slot+s.shown)%n;
     }
@@ -598,7 +618,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_MULTI26
+#ifdef LAB_REFERENCE27
+    LOG("build=27 SPONZA LSFG 4.0 dual Vulkan fractional quality\n");
+#elif defined(LAB_MULTI26)
     LOG("build=26 SPONZA LSFG 4.0 dual Vulkan X2 X3 X4\n");
 #elif defined(LAB_DISPLAY25)
     LOG("build=25 SPONZA LSFG 4.0 dual Vulkan display\n");
@@ -652,7 +674,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_MULTI26
+#ifdef LAB_REFERENCE27
+    LOG("surface=27 route=%d distinct_devices=%d\n",route,route==27);
+#elif defined(LAB_MULTI26)
     LOG("surface=26 route=%d distinct_devices=%d\n",route,route==26);
 #elif defined(LAB_DISPLAY25)
     LOG("surface=25 route=%d distinct_devices=%d\n",route,route==25);

@@ -128,9 +128,14 @@ void lab_overlay(uint32_t *dst,const lab_session *s)
     const char *mode=s->mode==DIRECT?"DIRECT":!s->enabled?"HOLD":s->mode==PACED?"PACED X2":"BUFFERED X2";
     char line[80];
 #ifdef LAB_MULTI26
-    unsigned factor=2+(s->first_tag-1)/(LAB_SAMPLES+1);
+    unsigned stage=(s->first_tag-1)/(LAB_SAMPLES+1);
+    unsigned factor=2+stage%3;
     (void)mode;
+#ifdef LAB_REFERENCE27
+    snprintf(line,sizeof line,"LAB 27   SPONZA   %s X%u",stage<3?"NORMAL":"FAST",factor);
+#else
     snprintf(line,sizeof line,"LAB 26   SPONZA   PACED X%u",factor);
+#endif
 #elif defined(LAB_DISPLAY25)
     unsigned stage=(s->first_tag-1)/(LAB_SAMPLES+1);
     snprintf(line,sizeof line,"LAB %u   SPONZA   PHASE %u   %s",stage<6?24:25,stage,mode);

@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 27](surface27.md) measures X2, X3 and X4 against rendered
+Sponza references with a moving synthetic occluder.
+
 [Surface Lab 26](surface26.md) compares X2, X3 and X4 on PS5, including
 fractional output signatures and time to the real frame.
 

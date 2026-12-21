@@ -13,6 +13,10 @@ int viewer_extent(unsigned width,unsigned height)
     return sp_resize(renderer,width,height);
 }
 #endif
+#ifdef LAB_REFERENCE27
+static unsigned tick27;
+void viewer_tick27(unsigned tick) { tick27=tick; }
+#endif
 #ifdef LAB_QUALITY15
 static unsigned sample_tick;
 void hangar_tick(unsigned tick) { sample_tick=tick; }
@@ -57,7 +61,10 @@ VkCommandBuffer viewer_frame(unsigned scene,unsigned id,VkBuffer destination,VkD
 #else
     sp_pose(&camera,poses,scene?3:0);
 #endif
-#ifdef LAB_QUALITY15
+#ifdef LAB_REFERENCE27
+    (void)id;
+    camera.elapsed=tick27/360.f;
+#elif defined(LAB_QUALITY15)
     tick=sample_tick;
     camera.elapsed=(tick%480)/60.f;
 #elif defined(LAB_RENDERER8)

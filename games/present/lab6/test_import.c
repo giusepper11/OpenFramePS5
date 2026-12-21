@@ -51,6 +51,11 @@ int main(int argc,char **argv)
     CHECK(!ngp_multiplier(1) && !ngp_multiplier(5));
     for (unsigned factor=3;factor<=4;factor++) {
         CHECK(ngp_multiplier(factor));
+#ifdef LAB_REFERENCE27
+        fraction_stats stats[3]={0};
+        CHECK(!fraction_begin(5,12) && !fraction_begin(factor,13));
+        CHECK(fraction_begin(factor,factor==3?12:48));
+#endif
         CHECK(bridge_finish() && bridge_phase(3,0));
         for (unsigned id=0;id<=3;id++) {
             CHECK(!gpu_source(0,id));
@@ -60,12 +65,21 @@ int main(int argc,char **argv)
             for (unsigned j=0;j<factor-1;j++) {
                 CHECK(!gpu_render(&added) && lab_check(out,&added,0) && lab_distinct());
                 sig[j]=lab_signature(out);
+#ifdef LAB_REFERENCE27
+                CHECK(!fraction_score(stats+j,id,j+1,out,sig[j]^1));
+                CHECK(fraction_score(stats+j,id,j+1,out,sig[j]));
+                CHECK(stats[j].samples==16080*id && stats[j].error && stats[j].blend);
+                CHECK(stats[j].covered && stats[j].covered==stats[j].revealed);
+#endif
                 for (unsigned k=0;k<j;k++) CHECK(sig[k]!=sig[j]);
                 if (j+2<factor) CHECK(!ngp_multiplier(2));
             }
         }
     }
     CHECK(ngp_multiplier(2));
+#ifdef LAB_REFERENCE27
+    CHECK(fraction_begin(2,12));
+#endif
 #endif
     CHECK(bridge_finish() && bridge_phase(3,0));
     for (unsigned id=0;id<=3;id++) {

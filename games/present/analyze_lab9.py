@@ -1,4 +1,4 @@
-"""Validate one Lab 9–26 console run and write a phase table to stdout."""
+"""Validate one Lab 9–27 console run and write a phase table to stdout."""
 import csv
 import math
 import re
@@ -82,9 +82,10 @@ PLAN16 = [
 PLAN25 = [(2, 120, 3 if i in (1, 2) else 1, 0, 7500, 0, 0, 0 if i < 6 else 33)
           for i in range(12)]
 PLAN26 = [(2, 120, 0, 0, 7500, 0, 0, 33)] * 3
-PLANS = {26: PLAN26, 25: PLAN25, 9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
+PLAN27 = [(2, 48, 0, 0, 7500, 0, 0, 33)] * 6
+PLANS = {27: PLAN27, 26: PLAN26, 25: PLAN25, 9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
          15: PLAN15, 16: PLAN16, 17: PLAN16[:-1], 18: PLAN16[:-1], 19: PLAN16[:-1], 20: PLAN16[:-1], 23: PLAN16[:-1]}
-KINDS = {26: "X2 X3 X4", 25: "display", 9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
+KINDS = {27: "fractional quality", 26: "X2 X3 X4", 25: "display", 9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
          14: "flow", 15: "quality", 16: "integrated", 17: "portable", 18: "pacing", 19: "interpolation", 20: "generation", 23: "capture"}
 
 
@@ -121,7 +122,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     kind = KINDS[version]
     build = take(f"build={version} ")
     scene = build.split(" LSFG ", 1)[0]
-    if version in (25, 26):
+    if version in (25, 26, 27):
         require(scene == "SPONZA", "unknown display source")
     elif version == 23:
         require(scene == "MIXED", "missing application switch")
@@ -140,6 +141,8 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     plan = PLANS[version]
     sizes = {33 if version >= 16 else 50: mem["graph"]}
     real_grids, mid_grids = {}, {}
+    fractions = []
+    references = {}
     selected = 33
     for index, (mode, pairs, repeat, *settings) in enumerate(plan):
         start = fields("begin", "phase mode pairs repeat")
@@ -203,7 +206,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     require(all(sample[k] == mem[k] for k in ("hangar", "graph")),
                             "checkpoint allocation drift")
                     start["checkpoints"] += 1
-        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26, 27):
             rec = fields("recovery", "phase auto direct entries returns enter resume real_late")
             require(rec["phase"] == index and rec["auto"] == settings.pop(), "recovery plan")
             require(rec["real_late"] <= pairs and rec["entries"] == rec["returns"]
@@ -218,7 +221,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                 require(not any(rec[k] for k in ("direct", "entries", "enter", "resume")),
                         "unexpected mode change")
             start.update(rec)
-        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26, 27):
             pacer = fields("pacer", "phase samples low median high changes")
             require(pacer["phase"] == index and pacer["samples"] == pairs-1-start.get("direct", 0)
                     and 7000 <= pacer["low"] <= pacer["median"] <= pacer["high"] <= 16000
@@ -229,7 +232,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             else:
                 require(pacer["low"] <= 7500, "invalid initial delay")
             start.update(pacer)
-        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27):
             guard = fields("guard", "phase enabled misses maximum margin")
             require(guard["phase"] == index and guard["enabled"] == settings.pop(),
                     "guard plan mismatch")
@@ -305,9 +308,9 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                         "output cadence mismatch")
             display["target_fps"] = display.pop("fps")
             start.update(display)
-        if version == 26:
+        if version in (26, 27):
             multi = fields("multi", "phase factor unique first second third p1 p2 p3")
-            factor = index + 2
+            factor = index % 3 + 2
             mid = pairs * (factor - 1)
             require(multi["phase"] == index and multi["factor"] == factor
                     and multi["unique"] == pairs, "incomplete phase sweep")
@@ -318,9 +321,40 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     "invalid fractional grids")
             require(all((multi[f"p{i}"] > 0) == (i < factor) for i in range(1, 4)),
                     "missing fraction timing")
-            require(real_grids.setdefault(pairs, work["real_sig"]) == work["real_sig"]
-                    and (factor != 4 or grids[1] == rows[0]["first"]), "replay mismatch")
+            require(real_grids.setdefault(index//3, work["real_sig"]) == work["real_sig"]
+                    and (factor != 4 or grids[1] == rows[index-2]["first"]), "replay mismatch")
             start.update(multi)
+        if version == 27:
+            step = 12 if index < 3 else 48
+            for part in range(1, factor):
+                q = fields("fraction", "phase step part frames samples error blend moving echo ref_sig")
+                panel = fields("panel", "phase part covered cover_error revealed reveal_error")
+                n = pairs * 16080
+                changed = pairs * 30 * ((24 * part // factor + 3) // 8)
+                require(q["phase"] == panel["phase"] == index and q["step"] == step
+                        and q["part"] == panel["part"] == part and q["frames"] == pairs
+                        and q["samples"] == n, "invalid reference schedule")
+                require(q["echo"] <= q["moving"] <= n and q["moving"] > 0
+                        and 0 < q["error"] <= 765*n and 0 < q["blend"] <= 765*n,
+                        "invalid fraction errors")
+                require(panel["covered"] == panel["revealed"] == changed
+                        and max(panel["cover_error"], panel["reveal_error"]) <= 765*changed
+                        and panel["cover_error"] + panel["reveal_error"] <= q["error"],
+                        "invalid visibility samples")
+                key = (step, step * part // factor)
+                require(references.setdefault(key, (q, panel))[0]["ref_sig"] == q["ref_sig"],
+                        "reference replay mismatch")
+                if factor == 4 and part == 2:
+                    a, b = references[key]
+                    require(all(a[k] == q[k] for k in ("error", "blend", "moving", "echo"))
+                            and all(b[k] == panel[k] for k in ("cover_error", "reveal_error")),
+                            "half-step quality mismatch")
+                fractions.append(dict(factor=factor, **{**q, **panel},
+                                      mae=f'{q["error"]/(3*n):.4f}',
+                                      blend_mae=f'{q["blend"]/(3*n):.4f}',
+                                      echo_pct=f'{100*q["echo"]/q["moving"]:.4f}',
+                                      cover_mae=f'{panel["cover_error"]/(3*changed):.4f}',
+                                      reveal_mae=f'{panel["reveal_error"]/(3*changed):.4f}'))
         count = mid + pairs
         require(result["real"] == pairs and result["mid"] == mid and not result["hold"]
                 and result["us"] and not result["fallback"], "invalid presentation")
@@ -345,7 +379,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     "source grid changed")
             require(mid_grids.setdefault((pairs, flow), work["mid_sig"]) == work["mid_sig"],
                     "midpoint replay changed")
-        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27):
             require(start["misses"] <= result["late"], "excess guard events")
         if ((version in (13, 16, 17, 18, 19, 20, 23) and index in (2, 4, 6))
                 or (version == 11 and index in (2, 4, 6, 8))
@@ -362,13 +396,17 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             and int(handoff[4]) == flips - 1, "incomplete handoff")
     take("COMPLETE requesting shell exit")
     require(next(messages, None) is None, "extra run")
+    if version == 27:
+        require(len({q["ref_sig"] for q, _ in references.values()}) == 10,
+                "missing reference diversity")
+        return mem, fractions
     return mem, rows
 
 
 if __name__ == "__main__":
     try:
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in PLANS],
-                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23|--lab25|--lab26]")
+                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23|--lab25|--lab26|--lab27]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)
     except ValueError as error:
         sys.exit(str(error))

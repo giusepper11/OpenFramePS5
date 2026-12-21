@@ -75,3 +75,9 @@
 - [x] 12.1 Exercise X2, X3 and X4 graph history and multiplier guards on host Vulkan.
 - [x] 12.2 Validate ordered fractions, counts and handoff telemetry with synthetic tests.
 - [x] 12.3 Measure Sponza output cadence and real frame latency on PS5.
+
+## 13. Fractional image quality
+
+- [x] 13.1 Test weighted blend errors, visibility masks and endpoint echoes.
+- [x] 13.2 Reject incomplete reference grids and mismatched half-step replays.
+- [x] 13.3 Compare six Sponza windows on PS5 and report per-fraction results.

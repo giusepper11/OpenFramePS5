@@ -20,6 +20,12 @@ int bridge_finish(void);
 void bridge_close(void);
 void *bridge_pages(void);
 int bridge_mode(void);
+#ifdef LAB_REFERENCE27
+#include "fraction.h"
+int fraction_begin(unsigned factor,unsigned step);
+void viewer_tick27(unsigned tick);
+int fraction_score(fraction_stats *q,unsigned id,unsigned part,const uint32_t *out,unsigned sig);
+#endif
 #ifdef LAB_QUALITY15
 #include "quality.h"
 void hangar_tick(unsigned tick);

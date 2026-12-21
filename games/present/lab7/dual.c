@@ -77,6 +77,10 @@ static int capture_frame(void *slot,const uint32_t *pixels,unsigned id,uint64_t 
     return 1;
 }
 #endif
+#ifdef LAB_REFERENCE27
+#include <string.h>
+#include "../fraction.inc"
+#endif
 #ifdef LAB_QUALITY15
 #include "../quality.inc"
 #endif
@@ -95,6 +99,9 @@ int bridge_extent(unsigned width,unsigned height)
 int bridge_phase(unsigned pairs,unsigned repeat_every)
 {
     if (!connected || next_frame!=expected || !pairs || pairs>LAB_PAIRS) return 0;
+#ifdef LAB_REFERENCE27
+    if (pairs>48) return 0;
+#endif
     next_frame=0;
     expected=pairs+1;
     repeat=repeat_every;
@@ -137,6 +144,8 @@ int bridge_connect(void)
     connected=19;
 #elif defined(LAB_API18)
     connected=18;
+#elif defined(LAB_REFERENCE27)
+    connected=27;
 #elif defined(LAB_MULTI26)
     connected=26;
 #elif defined(LAB_PORTABLE17)
@@ -211,12 +220,19 @@ int bridge_receive(unsigned id,void *target)
     if (id && repeat && id%repeat==0) rc=orbit_source(ORBIT,id);
 #endif
 #endif
+#ifdef LAB_REFERENCE27
+    if (id) {
+        if (id>1) memcpy(samples27[0],samples27[factor27],sizeof samples27[0]);
+        for (unsigned part=1;part<=factor27 && !rc;part++) rc=capture27(id,part);
+    } else rc=capture27(0,0);
+#else
     if (!rc) rc=orbit_source(ORBIT,id);
+#endif
     if (rc<0) return rc;
     if (rc) return 0;
 #ifdef LAB_QUALITY15
     if (!capture15(orbit_history(id),0)) return 0;
-#else
+#elif !defined(LAB_REFERENCE27)
     if (!orbit_history(id)) return 0;
 #endif
 #ifndef LAB_RENDERER8
