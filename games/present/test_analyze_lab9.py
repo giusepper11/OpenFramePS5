@@ -25,24 +25,24 @@ def fixture(version=9):
                    "error=2894400 blend=5788800 large=0 squared=2894400 ref_sig=a1234567")
             yield f"detail phase={phase} edges=100 gradient=100 loss=2 moving=80 echo=1"
             yield f"reflection phase={phase} reflected=55 reflection=165 temporal=50 variation=10"
-        if version in (16, 17):
+        if version in (16, 17, 18):
             yield f"profile phase={phase} flow=33 bytes={graph}"
             if pairs == 5400:
                 for source in range(900, 5401, 900):
                     yield (f"sample phase={phase} id={source} entries={source//300} "
                            f"returns={source//300} hangar=500 graph={graph}")
-        if version in (13, 16, 17):
+        if version in (13, 16, 17, 18):
             cycles = pairs//300 if settings[2] and repeat == 300 else 0
             mid -= cycles*130
             yield (f"recovery phase={phase} auto={settings[2]} direct={cycles*130} "
                    f"entries={cycles} returns={cycles} enter={62 if cycles else 0} "
                    f"resume={192 if cycles else 0} real_late=1")
         total += pairs + mid + 1
-        if version in (11, 12, 16, 17):
+        if version in (11, 12, 16, 17, 18):
             delay = settings[1]
             yield (f"pacer phase={phase} samples={mid-1} low={delay or 7000} "
                    f"median={delay or 8000} high={delay or 9000} changes={0 if delay else 12}")
-        if version in (12, 16, 17):
+        if version in (12, 16, 17, 18):
             yield f"guard phase={phase} enabled={settings[2]} misses=0 maximum=0 margin=0"
         if version >= 10:
             yield (f"latency phase={phase} lighting={settings[0]} delay={settings[1]} "
@@ -58,6 +58,15 @@ def fixture(version=9):
 
 
 class Lab9(unittest.TestCase):
+    def test_pacing(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(18)).replace(
+            "hangar=", "renderer=").replace("HANGAR RT", "SPONZA").replace("lighting=3", "lighting=0")
+        _, rows = analyze(log.splitlines(), version=18)
+        self.assertEqual(rows[6]["returns"], 2)
+        for old, new in (("pacing", "portable"), ("route=18", "route=17"), ("resume=192", "resume=191")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                analyze(log.replace(old, new, 1).splitlines(), version=18)
+
     def test_portable(self):
         hangar = "".join("[PresentLab] " + line + "\n" for line in fixture(17)).replace(
             "hangar=", "renderer=")

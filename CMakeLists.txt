@@ -29,6 +29,10 @@ if(PROJECT_IS_TOP_LEVEL)
         target_link_libraries(openframe_tests PRIVATE OpenFrame::openframe)
         target_compile_features(openframe_tests PRIVATE c_std_99)
         add_test(NAME planner COMMAND openframe_tests)
+        add_executable(openframe_pacing_tests tests/test_pacing.c)
+        target_link_libraries(openframe_pacing_tests PRIVATE OpenFrame::openframe)
+        target_compile_features(openframe_pacing_tests PRIVATE c_std_99)
+        add_test(NAME pacing COMMAND openframe_pacing_tests)
         add_executable(openframe_fsr31_tests tests/test_fsr31.c)
         target_include_directories(openframe_fsr31_tests PRIVATE src)
         target_link_libraries(openframe_fsr31_tests PRIVATE OpenFrame::openframe)
@@ -53,7 +57,7 @@ if(PROJECT_IS_TOP_LEVEL)
     endif()
 
     install(TARGETS openframe EXPORT OpenFrameTargets ARCHIVE DESTINATION lib)
-    install(FILES include/openframe/openframe.h include/openframe/fsr31.h
+    install(FILES include/openframe/pacing.h include/openframe/openframe.h include/openframe/fsr31.h
             DESTINATION include/openframe)
     install(EXPORT OpenFrameTargets NAMESPACE OpenFrame::
             FILE OpenFrameConfig.cmake DESTINATION lib/cmake/OpenFrame)

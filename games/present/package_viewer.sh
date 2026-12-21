@@ -5,6 +5,10 @@ if [[ $# != 5 || ( $1 != hangar && $1 != sponza ) ]]; then
     exit 2
 fi
 tools=$(realpath "$(dirname "$0")/../../tests/ps5")
+if [[ ${OF_SURFACE18:-0} == 1 ]]; then
+    [[ ${OF_SURFACE17:-0} == 0 ]] || exit 2
+    export OF_SURFACE17=1
+fi
 credit=credits_license.txt
 if [[ $1 == hangar ]]; then credit=LICENSE.md; fi
 [[ -s $3 && -s $4/$credit ]] || { echo "Missing scene or credits" >&2; exit 2; }

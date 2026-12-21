@@ -125,3 +125,24 @@ recovery policy in the integrated Flow 33 experiment.
 
 - **WHEN** every fourth input takes 26 ms and the others take less than 18 ms
 - **THEN** the automatic policy remains in X2 on both renderers
+
+### Requirement: Standalone pacing API
+
+The installed SDK SHALL expose a C99 scheduler in openframe/pacing.h
+with caller-owned per-stream state and no graphics or lab dependency.
+
+#### Scenario: Independent scheduling
+
+- **WHEN** fixed and adaptive streams receive two consecutive inputs taking at least 24 ms each
+- **THEN** the fixed stream continues X2 with a 7500 microsecond midpoint offset
+- **AND** the adaptive stream selects Direct for the second input without requiring a midpoint
+
+#### Scenario: Invalid calls
+
+- **WHEN** a caller submits an out-of-order ID, an unexpected midpoint or an invalid reset mode
+- **THEN** the call returns zero without consuming an input or changing the pending decision
+
+#### Scenario: Reseeding
+
+- **WHEN** the adapter resets after a discontinuity with a pending midpoint
+- **THEN** the scheduler accepts input one again with cleared timing and recovery history

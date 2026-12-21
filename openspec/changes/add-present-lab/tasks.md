@@ -39,3 +39,9 @@
 - [x] 6.1 Share timing and recovery decisions between Hangar RT and Sponza.
 - [x] 6.2 Test sequencing, synthetic delays and recovery on the host.
 - [x] 6.3 Validate Sponza telemetry and compare fixed and adaptive PS5 runs.
+
+## 7. Standalone pacing API
+
+- [x] 7.1 Install the C99 header and document integration with a presenter.
+- [x] 7.2 Test independent streams, invalid ordering, reseeding and sustained recovery.
+- [x] 7.3 Validate Lab 18 on Sponza with the public scheduler.

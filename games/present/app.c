@@ -116,7 +116,9 @@ static int close_display(display *d)
 #ifdef LAB_RECOVERY13
 #include "recovery.h"
 #endif
-#ifdef LAB_INTEGRATED16
+#ifdef LAB_API18
+#include <openframe/pacing.h>
+#elif defined(LAB_INTEGRATED16)
 #include "profile.h"
 #endif
 typedef struct {
@@ -189,7 +191,10 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 {
 #ifdef LAB_RECOVERY13
     int after_mid=0;
-#ifdef LAB_INTEGRATED16
+#ifdef LAB_API18
+    of_pacing profile;
+    if (!of_pacing_reset(&profile,phases[phase].automatic?OF_PACING_ADAPTIVE:OF_PACING_FIXED)) return 0;
+#elif defined(LAB_INTEGRATED16)
     lab_profile profile={.automatic=phases[phase].automatic,.recovery=&m->recovery,.pacer=&m->pacer};
 #endif
 #else
@@ -220,7 +225,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (i && !after_mid) {
             unsigned id=m->counts[REAL]+1;
             if (!producer_wait(p,id)) return 0;
-#ifdef LAB_INTEGRATED16
+#ifdef LAB_API18
+            of_pacing_action action=of_pacing_source(&profile,id,p->render[id]);
+            if (action==OF_PACING_INVALID) return 0;
+            m->recovery=profile.recovery;
+            m->recovery.direct=action==OF_PACING_DIRECT;
+#elif defined(LAB_INTEGRATED16)
             if (!lab_profile_source(&profile,id,p->render[id])) return 0;
             if (phases[phase].pairs==5400 && id%900==0)
                 LOG("sample phase=%u id=%u entries=%u returns=%u hangar=%llu graph=%llu\n",
@@ -322,8 +332,14 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #elif defined(LAB_INTEGRATED16)
             uint64_t due=shown;
             if (f.kind==MID) {
+#ifdef LAB_API18
+                unsigned delay=of_pacing_midpoint(&profile,f.b,(unsigned)(finished-begin),
+                                                   i>1?m->interval[i-2]:0,shown-m->previous);
+                m->pacer=profile.pacer;
+#else
                 unsigned delay=lab_profile_mid(&profile,f.b,(unsigned)(finished-begin),
                                                i>1?m->interval[i-2]:0,shown-m->previous);
+#endif
                 if (!delay) return 0;
                 m->delays[m->counts[MID]]=delay;
                 due+=delay;
@@ -445,7 +461,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_PORTABLE17
+#ifdef LAB_API18
+    LOG("build=18 " LAB_NAME " LSFG 4.0 dual Vulkan pacing\n");
+#elif defined(LAB_PORTABLE17)
     LOG("build=17 " LAB_NAME " LSFG 4.0 dual Vulkan portable\n");
 #elif defined(LAB_INTEGRATED16)
     LOG("build=16 HANGAR RT LSFG 4.0 dual Vulkan integrated\n");
@@ -487,7 +505,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_PORTABLE17
+#ifdef LAB_API18
+    LOG("surface=18 route=%d distinct_devices=%d\n",route,route==18);
+#elif defined(LAB_PORTABLE17)
     LOG("surface=17 route=%d distinct_devices=%d\n",route,route==17);
 #elif defined(LAB_INTEGRATED16)
     LOG("surface=16 route=%d distinct_devices=%d\n",route,route==16);

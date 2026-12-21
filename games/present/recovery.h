@@ -2,29 +2,10 @@
 #define PRESENT_RECOVERY_H
 #include "lab.h"
 
-typedef struct {
-    unsigned direct,heavy,light,entries,returns,first_entry,first_return;
-} lab_recovery;
+#include "../../include/openframe/pacing.h"
 
-/* Called once per completed source, before deciding whether to render MID. */
-static inline void lab_update_recovery(lab_recovery *r,unsigned id,unsigned us)
-{
-    if (!r->direct) {
-        r->heavy=us>=24000?r->heavy+1:0;
-        if (r->heavy==2) {
-            r->heavy=0;
-            r->direct=1;
-            if (!r->entries++) r->first_entry=id;
-        }
-    } else {
-        r->light=us<=18000?r->light+1:0;
-        if (r->light==12) {
-            r->light=0;
-            r->direct=0;
-            if (!r->returns++) r->first_return=id;
-        }
-    }
-}
+typedef of_pacing_recovery lab_recovery;
+#define lab_update_recovery of_pacing_update_recovery
 
 /* Real and midpoint counts exclude the seed. Keep tags and slots continuous
  * even when a source contributes one flip instead of two. */

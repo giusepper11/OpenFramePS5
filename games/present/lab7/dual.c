@@ -57,7 +57,9 @@ int bridge_connect(void)
 #endif
     rc=orbit_import_history(pages,BR_STRIDE);
     if (rc) return -rc;
-#ifdef LAB_PORTABLE17
+#ifdef LAB_API18
+    connected=18;
+#elif defined(LAB_PORTABLE17)
     connected=17;
 #elif defined(LAB_INTEGRATED16)
     connected=16;

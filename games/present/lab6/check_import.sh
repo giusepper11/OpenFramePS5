@@ -12,15 +12,16 @@ variant=()
 pages=surface6-pages
 renderer=hangar
 scene_flags=(-DSP_HANGAR)
-if [[ ${2:-} == --bench1[0-7] ]]; then
+if [[ ${2:-} == --bench1[0-8] ]]; then
     variant=(-DLAB_GPU7 -DLAB_DUAL7 -DLAB_RENDERER8 -DLAB7_SMOKE -DLAB_BENCH9 -DLAB_LATENCY10)
-    if [[ $2 == --bench1[4567] ]]; then variant+=(-DLAB_FLOW14); export OF_SURFACE14=1; fi
-    if [[ $2 == --bench17 ]]; then
+    if [[ $2 == --bench1[45678] ]]; then variant+=(-DLAB_FLOW14); export OF_SURFACE14=1; fi
+    if [[ $2 == --bench1[78] ]]; then
         variant+=(-DLAB_PORTABLE17)
+        if [[ $2 == --bench18 ]]; then variant+=(-DLAB_API18); fi
         renderer=sponza
         scene_flags=()
     fi
-    if [[ $2 == --bench1[67] ]]; then
+    if [[ $2 == --bench1[678] ]]; then
         variant+=(-DLAB_INTEGRATED16 -DLAB_RECOVERY13 -DLAB_ADAPTIVE11 -DLAB_GUARD12)
     fi
     if [[ $2 == --bench15 ]]; then variant+=(-DLAB_QUALITY15); fi
@@ -47,7 +48,7 @@ game=$out/games/present
 cp "$here/test_import.c" "$game/"
 bash "$game/shader.sh" "$out" --viewer
 bash "$root/games/$renderer/shaders.sh" "$out"
-if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} == --bench1[0-7] ]]; then
+if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} == --bench1[0-8] ]]; then
     mkdir source
     route=8
     if [[ $2 == --bench* ]]; then route=${2#--bench}; fi

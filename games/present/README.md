@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 18](surface18.md) runs Sponza through the installed C99
+pacing API and compares its decisions with Lab 17.
+
 [Surface Lab 17](surface17.md) tests the shared Flow 33 timing and
 recovery policy on Sponza with controlled producer delays.
 

@@ -144,3 +144,47 @@ fallback or unsuccessful real display and breaks history. Inspect the real
 outcome before acting. An original already queued or presented must never
 be presented again. A rejected original leaves the game responsible for
 recovery. An asynchronous display failure is terminal for that slot.
+
+## Optional X2 pacing
+
+Include `<openframe/pacing.h>` for the header-only C99 scheduler. It
+targets a 30 Hz source on a 60 Hz display. All durations are in
+microseconds. Keep one instance per stream and serialize its calls.
+The adapter still provides interpolation, owns the images and waits
+for display confirmation. No graphics or runtime library is required
+to use the scheduler alone.
+
+After confirming a seed, initialize or reset the state. Use
+`OF_PACING_FIXED` for continuous X2 with a 7,500 µs offset or
+`OF_PACING_ADAPTIVE` for variable timing and Direct recovery.
+
+```c
+of_pacing stream;
+if (!of_pacing_reset(&stream, OF_PACING_ADAPTIVE)) return 0;
+```
+
+For each completed input, starting with ID 1, pass the elapsed time
+from producer start to publication. The following sketch uses adapter
+callbacks for presentation and scheduling.
+
+```c
+of_pacing_action action = of_pacing_source(&stream, id, render_us);
+if (action == OF_PACING_INVALID) return 0;
+if (action == OF_PACING_X2) {
+    if (!present_and_confirm_midpoint(id)) return 0;
+    unsigned offset = of_pacing_midpoint(&stream, id, mid_compute_us,
+                                          previous_real_interval_us,
+                                          current_mid_interval_us);
+    if (!offset) return 0;
+    if (has_next) schedule_source(mid_flip_us + offset);
+}
+if (!present_and_confirm_real(id)) return 0;
+if (action == OF_PACING_DIRECT && has_next) schedule_source(real_flip_us);
+```
+
+Intervals are elapsed times since the preceding confirmed flip.
+Use zero when unavailable. Keep the latest real image during Direct
+so X2 can resume on adjacent inputs. When the stream breaks, cancel
+outstanding work safely, clear interpolation history, confirm a new
+seed and reset before reusing ID 1. Reset also clears counters and
+any outstanding midpoint. Invalid ordering leaves state unchanged.
