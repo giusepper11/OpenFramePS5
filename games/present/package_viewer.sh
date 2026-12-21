@@ -5,6 +5,7 @@ if [[ $# != 5 || ( $1 != hangar && $1 != sponza ) ]]; then
     exit 2
 fi
 tools=$(realpath "$(dirname "$0")/../../tests/ps5")
+if [[ ${OF_SURFACE40:-0} == 1 ]]; then export OF_SURFACE33=1; fi
 if [[ ${OF_SURFACE33:-0} == 1 ]]; then export OF_SURFACE32=1; fi
 if [[ ${OF_SURFACE32:-0} == 1 ]]; then
     : "${OF_REPLAY_DIR:?set the private replay directory}"

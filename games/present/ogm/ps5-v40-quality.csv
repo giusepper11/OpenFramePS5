@@ -1,0 +1,13 @@
+phase,clip,measure,region,frames,samples,mae,blend_mae,large_pct,blend_large_pct,fps,late,mid95,real_sig,mid_sig
+0,outdoor,deviation,stable,60,741589,3.1164,,1.6374,,59.445,1,8253,ec740881,48f57d3e
+1,garage,deviation,stable,60,699271,1.5874,,0.7792,,59.445,1,8268,b52ecfa1,2e59ba5c
+1,garage,deviation,bars,60,5569,2.6361,,0.5028,,59.445,1,8268,b52ecfa1,2e59ba5c
+1,garage,deviation,map,60,21486,1.0643,,0.1070,,59.445,1,8268,b52ecfa1,2e59ba5c
+2,outdoor,holdout,all,30,972000,12.2954,18.7093,12.2677,20.6055,58.958,1,8306,ec740881,37cf3848
+2,outdoor,holdout,motion,30,193444,30.0958,52.4899,34.8075,72.1521,58.958,1,8306,ec740881,37cf3848
+2,outdoor,holdout,edge,30,17539,48.9362,50.2500,63.8064,64.7585,58.958,1,8306,ec740881,37cf3848
+3,garage,holdout,all,30,972000,5.7831,12.9057,5.4981,16.8303,58.958,1,8290,b52ecfa1,88a85cbb
+3,garage,holdout,motion,30,213914,11.7611,30.5555,14.2814,50.1557,58.958,1,8290,b52ecfa1,88a85cbb
+3,garage,holdout,edge,30,10449,23.3669,24.7406,33.3238,36.0322,58.958,1,8290,b52ecfa1,88a85cbb
+3,garage,holdout,bars,30,5460,9.3383,9.1322,9.2491,10.1648,58.958,1,8290,b52ecfa1,88a85cbb
+3,garage,holdout,map,30,25080,7.8406,7.1441,7.5638,6.6826,58.958,1,8290,b52ecfa1,88a85cbb

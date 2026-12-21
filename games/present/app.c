@@ -4,6 +4,9 @@
 #include "bridge.h"
 #endif
 #include "gpu.h"
+#ifdef LAB_OGM40
+#include "ogm/ogm.h"
+#endif
 #include "handoff.h"
 #ifndef LAB_TEST_PLATFORM
 #include <ps5platform/kernel.h>
@@ -407,12 +410,20 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (!i) {
             if (!of_generation_seed(stream,phases[phase].automatic?OF_PACING_ADAPTIVE:OF_PACING_FIXED,
                                     gpu_session(),0)) return 0;
+#ifdef LAB_OGM40
+        } else {
+            if (!ogm_presented(stream,gpu_session(),f.b,f.kind==MID,(unsigned)(finished-begin),
+                               i>1?m->interval[i-2]:0,shown-m->previous,&offset)) return 0;
+            m->pacer=stream->timing.pacer;
+        }
+#else
         } else if (f.kind==MID) {
             offset=of_generation_midpoint(stream,f.b,(unsigned)(finished-begin),
                                           i>1?m->interval[i-2]:0,shown-m->previous);
             if (!offset) return 0;
             m->pacer=stream->timing.pacer;
         } else if (!of_generation_real(stream,f.b)) return 0;
+#endif
 #endif
 #ifdef LAB_SHARED5
 #ifdef LAB_RECOVERY13
@@ -683,7 +694,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_VISUAL33
+#ifdef LAB_OGM40
+    LOG("build=40 CAPTURE LSFG 4.0 dual Vulkan OGM X2\n");
+#elif defined(LAB_VISUAL33)
     LOG("build=33 CAPTURE LSFG 4.0 dual Vulkan visual X2\n");
 #elif defined(LAB_REPLAY32)
     LOG("build=32 CAPTURE LSFG 4.0 dual Vulkan SDR replay X2\n");

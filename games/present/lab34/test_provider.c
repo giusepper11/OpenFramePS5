@@ -3,6 +3,7 @@
 #error Host fixture only
 #endif
 #include "stream.h"
+#include "../ogm/motion.h"
 #include "../../display_pattern.h"
 #include <assert.h>
 #include <stdio.h>
@@ -68,8 +69,17 @@ static int acquire(void *user,x2_pair *p)
         /* Synthetic opaque text strokes, partially transparent surrounds
          * and an unmasked moving map area. No game-provided mask. */
         memset(data[3],0,BYTES);
-        for (unsigned y=32;y<88;y++) for (unsigned x=32;x<240;x++)
-            data[3][y*LAB_W+x]=x%4?0x80abcdefu:0xff123456u;
+        ogm_motion motion[LAB_W]={0};
+        for (unsigned x=32;x<240;x++) {
+            if (x%4==1) motion[x].x=-1;
+            if (x%4==2) motion[x].y=16;
+        }
+        for (unsigned y=32;y<88;y++) {
+            uint32_t *row=data[3]+y*LAB_W;
+            for (unsigned x=32;x<240;x++)
+                row[x]=x%4==3?0x80abcdefu:0xff123456u;
+            ogm_mask(row,motion,LAB_W);
+        }
         VkMappedMemoryRange r=range(3);
         VK(vkFlushMappedMemoryRanges(ctx.device,1,&r));
         layer=p->b;

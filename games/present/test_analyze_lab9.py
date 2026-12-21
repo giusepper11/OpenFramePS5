@@ -138,6 +138,10 @@ class Lab9(unittest.TestCase):
         log = log.replace("build=30 HANGAR RT", "build=33 CAPTURE").replace(
             "variable X2", "visual X2").replace("hangar=", "renderer=")
         _, rows = analyze(log.splitlines(), version=33)
+        ogm = log.replace("build=33", "build=40").replace("visual X2", "OGM X2")
+        self.assertEqual(analyze(ogm.splitlines(), version=40)[1], rows)
+        with self.assertRaises(ValueError):
+            analyze(log.splitlines(), version=40)
         self.assertEqual(len(rows), 12)
         self.assertEqual(rows[0]["blend_mae"], "")
         self.assertEqual((rows[-1]["mae"], rows[-1]["blend_mae"]), ("1.0000", "2.0000"))

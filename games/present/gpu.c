@@ -1,5 +1,11 @@
 #define VK_NO_PROTOTYPES
 #include "gpu.h"
+#if defined(LAB_OGM40) && defined(LAB_NGP)
+#include "ogm/ogm.h"
+static ogm_adapter adapter40;
+static struct radv_resource final40;
+static PFN_vkCmdCopyBufferToImage upload40;
+#endif
 #ifdef LAB_BRIDGE
 #include "bridge.h"
 #include <string.h>
@@ -186,6 +192,33 @@ static const struct shader summary={"summary",lab_summary,sizeof lab_summary,pro
 const uint32_t *gpu_summary(void) { return gpu.report; }
 #ifdef LAB_UHD31
 #include "lab_uhd_fixture.h"
+#ifdef LAB_OGM40
+/* Replay only. Stand in for a renderer finishing a color attachment.
+ * The transfer read completes before the adapter reuses the scratch. */
+static ogm_image replay_image(VkCommandBuffer cmd,const struct final_surface *s)
+{
+    VkImageMemoryBarrier image={.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .oldLayout=VK_IMAGE_LAYOUT_UNDEFINED,.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT,.image=final40.image,
+        .srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,
+        .subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1}};
+    VkMemoryBarrier ready={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT,.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT};
+    gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           0,1,&ready,0,NULL,1,&image);
+    VkBufferImageCopy region={.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},
+                              .imageExtent=final40.extent};
+    upload40(cmd,s->resource->buffer,image.image,image.newLayout,1,&region);
+    image.oldLayout=image.newLayout;
+    image.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    image.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+    image.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+    gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           0,0,NULL,0,NULL,1,&image);
+    return (ogm_image){s->device,image.image,final40.extent,final40.format,
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT,image.newLayout,VK_SAMPLE_COUNT_1_BIT,s->session,s->sequence};
+}
+#endif
 enum { UHD_BYTES=3840*2160*4 };
 static const uint32_t expand_sizes[]={LAB_W*LAB_H*4,UHD_BYTES};
 static const struct shader expand={"fixture",lab_uhd_fixture,sizeof lab_uhd_fixture,
@@ -386,6 +419,13 @@ int gpu_open(void)
     gpu.report=report;
     OK(radv_compile(c,&summary,&gpu.summary));
 #ifdef LAB_UHD31
+#ifdef LAB_OGM40
+    adapter40=(ogm_adapter){device,GET(CmdCopyImageToBuffer),gpu.CmdPipelineBarrier};
+    upload40=GET(CmdCopyBufferToImage);
+    CHECK(upload40 && adapter40.copy);
+    OK(radv_allocate(c,&final40,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,VK_FORMAT_B8G8R8A8_SRGB,
+                     (VkExtent3D){3840,2160,1},0));
+#endif
     for (unsigned i=0;i<2;i++) {
         OK(radv_allocate(c,gpu.uhd+i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,
                          (VkExtent3D){0},UHD_BYTES));
@@ -529,6 +569,9 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
                                     v->width,v->height,v->pitch,v->session,v->sequence,v->ready};
         }
         CHECK(of_vk_generation_record(&generation,&adapter,cmd,input,input+1,&target));
+#elif defined(LAB_OGM40)
+        ogm_image final=replay_image(cmd,b);
+        CHECK(ogm_record(&generation,&adapter40,cmd,a,b,&final,&resources[2]));
 #elif defined(LAB_GEN20)
         CHECK(of_generation_record(&generation,cmd,a,b,&resources[2]));
 #elif defined(LAB_GPU19)
@@ -722,6 +765,9 @@ void gpu_close(void)
         for (unsigned i=0;i<3;i++) radv_retire(&gpu.c,gpu.correction+i);
 #endif
         radv_retire(&gpu.c,&gpu.summary);
+#ifdef LAB_OGM40
+        radv_release(&gpu.c,&final40);
+#endif
 #ifdef LAB_UHD31
         for (unsigned i=0;i<2;i++) {
             radv_retire(&gpu.c,gpu.expand+i);

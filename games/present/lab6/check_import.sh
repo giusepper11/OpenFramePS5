@@ -9,6 +9,13 @@ trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out/games"
 cp -r "$here/.." "$out/games/present"
 variable=0
+if [[ ${2:-} == --bench40 ]]; then
+    "${CC:-cc}" -std=c99 -Wall -Wextra -Werror -I"$root/include" -I"$root/src/radv" \
+        -I"${VULKAN_INCLUDE:-/usr/include}" "$here/../ogm/test_ogm.c" -o "$out/test-ogm"
+    "$out/test-ogm"
+    export OF_SURFACE40=1
+    set -- "$1" --bench33
+fi
 if [[ ${2:-} == --bench33 ]]; then
     export OF_SURFACE33=1
     set -- "$1" --bench32
@@ -52,6 +59,7 @@ if [[ ${2:-} == --bench1[0-9] || ${2:-} == --bench2[0359] ]]; then
         if [[ ${OF_SURFACE31:-0} == 1 ]]; then variant+=(-DLAB_UHD31); fi
         if [[ ${OF_SURFACE32:-0} == 1 ]]; then variant+=(-DLAB_REPLAY32); fi
         if [[ ${OF_SURFACE33:-0} == 1 ]]; then variant+=(-DLAB_VISUAL33); fi
+        if [[ ${OF_SURFACE40:-0} == 1 ]]; then variant+=(-DLAB_OGM40); fi
         if [[ $2 == --bench29 ]]; then variant+=(-DLAB_DEADLINE29); fi
         if [[ $2 == --bench25 ]]; then variant+=(-DLAB_DISPLAY25); export OF_SURFACE25=1; fi
         if [[ $2 == --bench23 ]]; then

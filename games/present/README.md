@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Labs 35–40](ogm/README.md) adapt a renderer-owned Vulkan image to the
+X2 presenter and measure 180 LSFG 4.0 midpoints on PS5 using replay.
+
 [Surface Lab 34](lab34/README.md) builds a standalone X2 ELF with a
 cooperative renderer interface. A live RAGE provider is still missing.
 
