@@ -8,6 +8,11 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out/games"
 cp -r "$here/.." "$out/games/present"
+variable=0
+if [[ ${2:-} == --bench30 ]]; then
+    variable=1
+    set -- "$1" --bench29
+fi
 multi=0
 if [[ ${2:-} == --bench2[678] ]]; then
     multi=${2#--bench}
@@ -29,6 +34,7 @@ if [[ ${2:-} == --bench1[0-9] || ${2:-} == --bench2[0359] ]]; then
         if [[ $2 == --bench1[89] || $2 == --bench2[0359] ]]; then variant+=(-DLAB_API18); fi
         if [[ $2 == --bench19 || $2 == --bench2[0359] ]]; then variant+=(-DLAB_GPU19); fi
         if [[ $2 == --bench2[0359] ]]; then variant+=(-DLAB_GEN20); fi
+        if ((variable)); then variant+=(-DLAB_VARIABLE30); fi
         if [[ $2 == --bench29 ]]; then variant+=(-DLAB_DEADLINE29); fi
         if [[ $2 == --bench25 ]]; then variant+=(-DLAB_DISPLAY25); export OF_SURFACE25=1; fi
         if [[ $2 == --bench23 ]]; then
@@ -70,6 +76,7 @@ if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} =
     mkdir source
     route=8
     if [[ $2 == --bench* ]]; then route=${2#--bench}; fi
+    if ((variable)); then route=30; fi
     if ((multi)); then route=$multi; fi
     if [[ $2 == --dual7 ]]; then
         route=7

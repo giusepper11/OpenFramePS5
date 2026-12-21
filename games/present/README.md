@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 30](surface30.md) compares immediate and spaced X2
+presentation across synthetic drops and recoveries in source cadence.
+
 [Surface Lab 29](surface29.md) measures X2 producer timing with fixed
 offsets and feedback from confirmed display flips.
 

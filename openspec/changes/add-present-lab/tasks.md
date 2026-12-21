@@ -93,3 +93,9 @@
 - [x] 15.1 Test producer offset bounds, late interval priority and the queue wait thresholds.
 - [x] 15.2 Validate fixed offsets, feedback windows and replay consistency with synthetic telemetry.
 - [x] 15.3 Compare timing and late intervals for matched X2 replays on PS5.
+
+## 16. Variable source cadence in X2
+
+- [x] 16.1 Implement absolute synthetic deadlines and test publication gap thresholds.
+- [x] 16.2 Validate window order, X2 history, interval counts and recovery telemetry.
+- [x] 16.3 Measure both schedules on PS5 and compare return-to-30 windows.

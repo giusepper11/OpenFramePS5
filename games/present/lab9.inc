@@ -1,4 +1,12 @@
-#ifdef LAB_DEADLINE29
+#ifdef LAB_VARIABLE30
+#include "variable.h"
+#include "deadline.h"
+#define LAB_MEMORY_KEY "renderer"
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard; } phases[]={
+    {PACED,RATE_TOTAL,0,0,0,33,0,0},
+    {PACED,RATE_TOTAL,0,0,0,33,0,0}
+};
+#elif defined(LAB_DEADLINE29)
 #include "deadline.h"
 #define LAB_MEMORY_KEY "renderer"
 /* Fixed X2 stream. Zero selects flip feedback in the application. */
@@ -187,6 +195,9 @@ static const struct { unsigned mode,pairs,repeat; } phases[]={
 };
 #endif
 static unsigned phase;
+#ifdef LAB_VARIABLE30
+#include "variable.inc"
+#endif
 #ifndef LAB_MEMORY_KEY
 #define LAB_MEMORY_KEY "hangar"
 #endif

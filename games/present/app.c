@@ -365,6 +365,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             if (now<m->previous+22000) sceKernelUsleep((unsigned)(m->previous+22000-now));
         }
 #endif
+#ifdef LAB_VARIABLE30
+        if (phase && f.kind==REAL && f.b>1 && rate_space(p->produced[f.b-1],p->produced[f.b])) {
+            uint64_t now=sceKernelGetProcessTime();
+            if (now<m->previous+22000) sceKernelUsleep((unsigned)(m->previous+22000-now));
+        }
+#endif
         uint64_t shown=0,submit=sceKernelGetProcessTime();
         unsigned previous=d->ownership.displayed;
         if (!handoff_queue(&d->ownership,f.slot,f.tag) ||
@@ -456,6 +462,15 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             uint64_t due=shown+(i?7500:0);
 #else
             uint64_t due=shown+(i?13683:0);
+#endif
+#ifdef LAB_VARIABLE30
+            /* Only the synthetic clock knows the next source rate. */
+            if (f.b>1 && rate_reset(p->produced[f.b-1],p->produced[f.b])) {
+                m->delays[f.b-1]=16000;
+                due=shown+16000;
+            }
+            due=rate_due(f.b+1,p->due[f.b],due);
+            if (!due) return 0;
 #endif
             __atomic_store_n(&p->due[f.b+1],due,__ATOMIC_RELEASE);
         }
@@ -586,6 +601,10 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         if (!producer_stop(&p) || result==-2 || p.error<0) return -2;
         if (p.error) { LOG("source failed line=%d\n",p.error); return 0; }
         if (result!=1) return result;
+#ifdef LAB_VARIABLE30
+        if (m.counts[REAL]!=RATE_TOTAL || m.counts[MID]!=RATE_TOTAL) return 0;
+        rate_summary(&m,&p);
+#endif
         summary(&m,&s,s.shown-1,&p);
 #ifdef LAB_MULTI26
         unsigned x=phases[phase].factor,count=phases[phase].pairs;
@@ -638,7 +657,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_DEADLINE29
+#ifdef LAB_VARIABLE30
+    LOG("build=30 SPONZA LSFG 4.0 dual Vulkan variable X2\n");
+#elif defined(LAB_DEADLINE29)
     LOG("build=29 SPONZA LSFG 4.0 dual Vulkan X2 latency\n");
 #elif defined(LAB_X2_28)
     LOG("build=28 SPONZA LSFG 4.0 dual Vulkan X2 occlusion\n");
@@ -698,7 +719,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_DEADLINE29
+#ifdef LAB_VARIABLE30
+    LOG("surface=30 route=%d distinct_devices=%d\n",route,route==30);
+#elif defined(LAB_DEADLINE29)
     LOG("surface=29 route=%d distinct_devices=%d\n",route,route==29);
 #elif defined(LAB_X2_28)
     LOG("surface=28 route=%d distinct_devices=%d\n",route,route==28);

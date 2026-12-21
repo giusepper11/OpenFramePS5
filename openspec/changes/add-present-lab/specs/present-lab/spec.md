@@ -338,3 +338,26 @@ confirmed midpoint.
 - **WHEN** equal-length Sponza windows complete
 - **THEN** the analyzer checks real and midpoint signatures, rejects Direct frames and distinguishes late intervals in the first pair from later intervals
 - **AND** latency includes producer work through the respective confirmed midpoint and real flips
+
+### Requirement: X2 variable source cadence
+
+The experimental viewer SHALL run matched immediate and spaced X2
+replays with a single seed per replay and no Direct transitions.
+
+#### Scenario: Continuous rate changes
+
+- **WHEN** the source steps through nominal 30, 25, 30, 20, 30, 15 and 30 FPS windows
+- **THEN** each window contributes 60 consecutive real frames and 60 midpoints
+- **AND** history persists across rate changes and each slower window advances deadlines without accumulating wake jitter
+
+#### Scenario: Measured publication gap
+
+- **WHEN** the measured source gap reaches 37 ms
+- **THEN** the viewer resets the feedback offset to 16 ms
+- **AND** only the spaced replay delays real submission until at least 22 ms after the midpoint for gaps of at least 58.4 ms
+
+#### Scenario: Recovery measurement
+
+- **WHEN** a window ends
+- **THEN** the viewer reports the first run of ten pairs with both intervals at most 25025 microseconds or zero if absent
+- **AND** analysis checks all 120 intervals per window and reconciles durations with the complete replay
