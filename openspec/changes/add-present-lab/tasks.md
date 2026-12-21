@@ -81,3 +81,9 @@
 - [x] 13.1 Test weighted blend errors, visibility masks and endpoint echoes.
 - [x] 13.2 Reject incomplete reference grids and mismatched half-step replays.
 - [x] 13.3 Compare six Sponza windows on PS5 and report per-fraction results.
+
+## 14. X2 occlusion and endpoint echoes
+
+- [x] 14.1 Compare tiled and linear output and verify the synthetic moving edge on host Vulkan.
+- [x] 14.2 Reject non-X2 logs, reordered filters and changed reference or endpoint measurements.
+- [x] 14.3 Report matched PS5 windows for baseline, edge, background and patch correction.

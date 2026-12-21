@@ -1,7 +1,17 @@
 #ifdef LAB_MULTI26
 #define LAB_MEMORY_KEY "renderer"
 static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,guard,factor; } phases[]={
-#ifdef LAB_REFERENCE27
+#ifdef LAB_X2_28
+    /* Baseline, edge, background and patch refinement at each speed. */
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,2},
+    {PACED,48,0,0,7500,33,0,0,2}
+#elif defined(LAB_REFERENCE27)
     {PACED,48,0,0,7500,33,0,0,2},
     {PACED,48,0,0,7500,33,0,0,3},
     {PACED,48,0,0,7500,33,0,0,4},

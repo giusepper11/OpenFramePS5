@@ -66,6 +66,10 @@ static struct {
     uint64_t session;
     struct radv_resource stats;
     struct radv_pass summary;
+#ifdef LAB_X2_28
+    struct radv_pass correction[3];
+    unsigned mode;
+#endif
     uint32_t *report;
 #endif
     void *mapped[2];
@@ -178,6 +182,23 @@ static const struct shader summary={"summary",lab_summary,sizeof lab_summary,pro
 const uint32_t *gpu_summary(void) { return gpu.report; }
 #endif
 static const uint32_t sizes[]={BYTES,BYTES,BYTES};
+#if defined(LAB_X2_28) && defined(LAB_NGP)
+#include "lab_occlusion.h"
+#include "lab_reveal.h"
+#include "lab_refine.h"
+static const struct shader filters[]={
+    {"occlusion",lab_occlusion,sizeof lab_occlusion,bindings,3,{8,8,1},NULL,sizes},
+    {"reveal",lab_reveal,sizeof lab_reveal,bindings,3,{8,8,1},NULL,sizes},
+    {"refine",lab_refine,sizeof lab_refine,bindings,3,{8,8,1},NULL,sizes}
+};
+
+int gpu_correction(unsigned mode)
+{
+    if (mode>3) return 0;
+    gpu.mode=mode;
+    return 1;
+}
+#endif
 static const struct shader blend={"lab_blend",lab_blend,sizeof lab_blend,bindings,3,{128,1,1},NULL,sizes};
 
 #ifndef LAB_VIEWER
@@ -333,6 +354,9 @@ int gpu_open(void)
     OK(gpu.MapMemory(device,gpu.stats.memory,0,VK_WHOLE_SIZE,0,&report));
     gpu.report=report;
     OK(radv_compile(c,&summary,&gpu.summary));
+#ifdef LAB_X2_28
+    for (unsigned i=0;i<3;i++) OK(radv_compile(c,filters+i,gpu.correction+i));
+#endif
 #ifdef LAB_GPU19
     graph_resolver=GetDeviceProcAddr;
 #ifdef LAB_GEN20
@@ -489,8 +513,22 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (!source) {
         VkMemoryBarrier ready={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT,.dstAccessMask=VK_ACCESS_SHADER_READ_BIT};
+#ifdef LAB_X2_28
+        if (direct && gpu.mode) ready.dstAccessMask|=VK_ACCESS_SHADER_WRITE_BIT;
+#endif
         gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                                0,1,&ready,0,NULL,0,NULL);
+#ifdef LAB_X2_28
+        if (direct && gpu.mode) {
+            struct radv_pass *filter=gpu.correction+gpu.mode-1;
+            CHECK(radv_bind(&gpu.c,filter,resources,3));
+            gpu.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,filter->pipeline);
+            gpu.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,filter->layout,0,1,&filter->set,0,NULL);
+            gpu.CmdDispatch(cmd,LAB_W/8,LAB_H/8,1);
+            gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                   0,1,&ready,0,NULL,0,NULL);
+        }
+#endif
         const struct radv_resource checks[]={resources[0],resources[1],resources[2],gpu.stats};
         CHECK(radv_bind(&gpu.c,&gpu.summary,checks,4));
         gpu.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,gpu.summary.pipeline);
@@ -636,6 +674,9 @@ void gpu_close(void)
         ngp_close();
 #endif
         if (gpu.report) gpu.UnmapMemory(device,gpu.stats.memory);
+#ifdef LAB_X2_28
+        for (unsigned i=0;i<3;i++) radv_retire(&gpu.c,gpu.correction+i);
+#endif
         radv_retire(&gpu.c,&gpu.summary);
         radv_release(&gpu.c,&gpu.stats);
 #endif

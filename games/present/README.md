@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 28](surface28.md) compares three experimental X2 midpoint
+filters with unmodified LSFG under normal and fast camera motion.
+
 [Surface Lab 27](surface27.md) measures X2, X3 and X4 against rendered
 Sponza references with a moving synthetic occluder.
 

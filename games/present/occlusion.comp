@@ -1,0 +1,92 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "tile.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Older { uint a[]; };
+layout(std430,binding=1) readonly buffer Newer { uint b[]; };
+layout(std430,binding=2) buffer Scanout { uint pixels[]; };
+
+// Locate a translating solid edge from both endpoints. A match requires
+// support on the tangent and an unambiguous transition on the normal.
+bool edge(int i, int d, int tangent, bool older, uint fg, out bool inside)
+{
+    if (a[i+32*d]!=fg || b[i+32*d]!=fg ||
+        a[i-32*d]==fg || b[i-32*d]==fg) return false;
+    if (older ? (a[i+tangent]!=fg || a[i-tangent]!=fg)
+              : (b[i+tangent]!=fg || b[i-tangent]!=fg)) return false;
+
+    // Compare the two distances to the boundary at the same pixel.
+    int lo=0, hi=32;
+    for (int k=0;k<5;k++) {
+        int m=(lo+hi)/2;
+        if ((older ? b[i+m*d] : a[i+m*d])==fg) hi=m;
+        else lo=m;
+    }
+    inside=(older ? a[i-hi*d] : b[i-hi*d])==fg;
+    return true;
+}
+
+#ifdef PATCH_MATCH
+vec3 rgb(uint packedColor) { return unpackUnorm4x8(packedColor).rgb; }
+
+float difference(int x,int y)
+{
+    return dot(abs(rgb(a[x])-rgb(b[y])),vec3(0.33333333));
+}
+
+// Search symmetric horizontal displacements around the midpoint.
+// Reject ambiguous matches, strong residuals and inconsistent centers.
+void refine(int i,uint dst)
+{
+    float best=10.0,second=10.0;
+    int offset=0;
+    for (int d=-12;d<=12;d++) {
+        int x=i-d,y=i+d;
+        float score=difference(x,y)+difference(x-2,y-2)+difference(x+2,y+2)
+            +difference(x-1920,y-1920)+difference(x+1920,y+1920);
+        if (score<best) {
+            second=best;
+            best=score;
+            offset=d;
+        } else second=min(second,score);
+    }
+    if (offset==0 || best>0.20 || second<1.5*best+0.04 ||
+        difference(i-offset,i+offset)>0.06) return;
+    vec3 prediction=0.5*(rgb(a[i-offset])+rgb(b[i+offset]));
+    vec3 mid=rgb(pixels[dst]);
+    pixels[dst]=packUnorm4x8(vec4(mix(mid,prediction,0.5),1.0));
+}
+#endif
+
+void main()
+{
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (p.x<32 || p.x>=1888 || p.y<32 || p.y>=1048) return;
+    int i=p.y*1920+p.x;
+    uint u=a[i],v=b[i];
+    vec3 delta=abs(unpackUnorm4x8(u).rgb-unpackUnorm4x8(v).rgb);
+    if (max(delta.r,max(delta.g,delta.b))<0.12) return;
+    uint dst=tile(uint(p.x),uint(p.y));
+    for (int k=0;k<2;k++) {
+        bool older=k==0, inside=false;
+        uint fg=older?u:v;
+        if (!edge(i,1,1920,older,fg,inside) && !edge(i,-1,1920,older,fg,inside) &&
+            !edge(i,1920,1,older,fg,inside) && !edge(i,-1920,1,older,fg,inside)) continue;
+        if (inside) pixels[dst]=fg | 0xff000000u;
+#ifdef CLEAN_BACKGROUND
+        else {
+            // Attenuate foreground leakage along the background-to-edge
+            // color axis, retaining detail perpendicular to that axis.
+            vec3 bg=unpackUnorm4x8(older?v:u).rgb;
+            vec3 axis=unpackUnorm4x8(fg).rgb-bg;
+            vec3 mid=unpackUnorm4x8(pixels[dst]).rgb;
+            float amount=clamp(dot(mid-bg,axis)/dot(axis,axis),0.0,1.0);
+            pixels[dst]=packUnorm4x8(vec4(mid-0.75*amount*axis,1.0));
+        }
+#endif
+        return;
+    }
+#ifdef PATCH_MATCH
+    refine(i,dst);
+#endif
+}

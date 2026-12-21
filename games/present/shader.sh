@@ -15,12 +15,15 @@ if [[ -n ${OF_NGP_KIT:-} && ${2:-} == --viewer ]]; then
     fi
     python3 -I "$(dirname "$0")/ngp_inventory.py" "$OF_NGP_KIT" "$1/ngp_private.h" "${packs[@]}"
     passes+=(ngp_input ngp_output ngp_tiled summary)
+    if [[ ${OF_SURFACE28:-0} == 1 ]]; then passes+=(occlusion reveal refine); fi
     if [[ ${OF_SURFACE25:-0} == 1 ]]; then passes+=(resize); fi
 fi
 for pass in "${passes[@]}"; do
     source=$pass
     options=()
     if [[ $pass == ngp_tiled ]]; then source=ngp_output; options=(-DDIRECT_TILE); fi
+    if [[ $pass == reveal ]]; then source=occlusion; options=(-DCLEAN_BACKGROUND); fi
+    if [[ $pass == refine ]]; then source=occlusion; options=(-DCLEAN_BACKGROUND -DPATCH_MATCH); fi
     args=(-V "${options[@]}" "${flags[@]}" --target-env vulkan1.1 --source-entrypoint main -e CS "$(dirname "$0")/$source.comp")
     "${GLSLANG_VALIDATOR:-glslangValidator}" "${args[@]}" -o "$1/lab_$pass.spv"
     spirv-val --target-env vulkan1.1 "$1/lab_$pass.spv"

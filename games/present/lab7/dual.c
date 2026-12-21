@@ -144,6 +144,8 @@ int bridge_connect(void)
     connected=19;
 #elif defined(LAB_API18)
     connected=18;
+#elif defined(LAB_X2_28)
+    connected=28;
 #elif defined(LAB_REFERENCE27)
     connected=27;
 #elif defined(LAB_MULTI26)

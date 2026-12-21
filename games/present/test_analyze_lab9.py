@@ -27,14 +27,14 @@ def fixture(version=9):
                    "error=2894400 blend=5788800 large=0 squared=2894400 ref_sig=a1234567")
             yield f"detail phase={phase} edges=100 gradient=100 loss=2 moving=80 echo=1"
             yield f"reflection phase={phase} reflected=55 reflection=165 temporal=50 variation=10"
-        if version in (16, 17, 18, 19, 20, 23, 25, 26, 27):
+        if version in (16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
             flow = 25 if version == 25 and 1 <= phase <= 5 else 33
             yield f"profile phase={phase} flow={flow} bytes={graph}"
             if pairs == 5400:
                 for source in range(900, 5401, 900):
                     yield (f"sample phase={phase} id={source} entries={source//300} "
                            f"returns={source//300} hangar=500 graph={graph}")
-        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26, 27):
+        if version in (13, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
             cycles = pairs//300 if settings[2] and repeat == 300 else 0
             mid -= cycles*130
             yield (f"recovery phase={phase} auto={settings[2]} direct={cycles*130} "
@@ -43,11 +43,11 @@ def fixture(version=9):
         if version in (26, 27):
             mid *= phase % 3 + 1
         total += pairs + mid + 1
-        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26, 27):
+        if version in (11, 12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
             delay = settings[1]
             yield (f"pacer phase={phase} samples={(pairs if version in (26, 27) else mid)-1} low={delay or 7000} "
                    f"median={delay or 8000} high={delay or 9000} changes={0 if delay else 12}")
-        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27):
+        if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28):
             yield f"guard phase={phase} enabled={settings[2]} misses=0 maximum=0 margin=0"
         if version >= 10:
             yield (f"latency phase={phase} lighting={settings[0]} delay={settings[1]} "
@@ -82,9 +82,13 @@ def fixture(version=9):
             width = 1920 if phase < 6 else (1280, 1600, 1920)[(phase-6)//2]
             yield (f"display phase={phase} lab={24 if phase < 6 else 25} width={width} "
                    f"height={width*9//16} fps={30 if dt == 33366 else 60} budget=13500 work=18000 next=25")
-        if version == 27:
-            factor = phase % 3 + 2
-            step = 12 if phase < 3 else 48
+        if version == 28:
+            yield (f"multi phase={phase} factor=2 unique={pairs} first={last} "
+                   "second=00000000 third=00000000 p1=8000 p2=0 p3=0")
+            yield f"correction phase={phase} filter={phase%4}"
+        if version in (27, 28):
+            factor = 2 if version == 28 else phase % 3 + 2
+            step = 12 if phase < (4 if version == 28 else 3) else 48
             for j in range(1, factor):
                 count = (1, 1, 2)[j-1] if factor == 4 else j
                 n = 1440 * count
@@ -99,6 +103,18 @@ def fixture(version=9):
 
 
 class Lab9(unittest.TestCase):
+    def test_correction(self):
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(28)).replace(
+            "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")
+        _, rows = analyze(log.splitlines(), version=28)
+        self.assertEqual([r["filter"] for r in rows], [0, 1, 2, 3]*2)
+        for old, new in (("filter=1", "filter=0"), ("factor=2", "factor=3"),
+                         ("moving=1000", "moving=999"), ("blend=900000", "blend=899999"),
+                         ("ref_sig=000004b6", "ref_sig=deadbeef")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                self.assertIn(old, log)
+                analyze(log.replace(old, new, 1).splitlines(), version=28)
+
     def test_fractions(self):
         log = "".join("[PresentLab] " + line + "\n" for line in fixture(27)).replace(
             "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")

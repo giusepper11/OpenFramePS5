@@ -47,7 +47,30 @@ int main(int argc,char **argv)
 #ifdef LAB_DISPLAY25
     CHECK(bridge_extent(1600,900) && ngp_flow(50));
 #endif
-#ifdef LAB_MULTI26
+#ifdef LAB_X2_28
+    CHECK(!gpu_correction(4) && ngp_multiplier(2));
+    for (unsigned mode=0;mode<=3;mode++) {
+        CHECK(gpu_correction(mode) && fraction_begin(2,12));
+        CHECK(bridge_finish() && bridge_phase(1,0));
+        CHECK(!gpu_source(0,0) && !gpu_source(0,1));
+        lab_frame mid={.kind=MID,.a=0,.b=1,.slot=0};
+        CHECK(!gpu_render(&mid));
+        const uint32_t *raw=ngp_pixels(),*pixels=out;
+        CHECK(raw);
+        unsigned changes=0;
+        for (unsigned y=0;y<LAB_H;y++) for (unsigned x=0;x<LAB_W;x++) {
+            uint32_t p=pixels[display_tile(x,y,LAB_COLS)];
+            CHECK((p>>24)==255);
+            if (p!=raw[y*LAB_W+x]) ++changes;
+            if (mode && y==500 && x>=352 && x<364) CHECK(p==0xffe05028u);
+        }
+        CHECK(mode?changes>0:!changes);
+        fraction_stats stats={0};
+        CHECK(fraction_score(&stats,1,1,out,gpu_summary()[0]));
+        CHECK(stats.samples==16080 && stats.covered==30 && stats.revealed==30);
+    }
+    CHECK(gpu_correction(0));
+#elif defined(LAB_MULTI26)
     CHECK(!ngp_multiplier(1) && !ngp_multiplier(5));
     for (unsigned factor=3;factor<=4;factor++) {
         CHECK(ngp_multiplier(factor));

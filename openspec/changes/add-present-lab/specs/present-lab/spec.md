@@ -291,3 +291,25 @@ for both normal and accelerated motion.
 
 - **WHEN** X2 and X4 replay the same motion step
 - **THEN** analysis rejects a mismatched half-step reference signature, error totals or visibility counts
+
+### Requirement: X2-only correction experiment
+
+The experimental viewer SHALL compare midpoint corrections with an
+unmodified X2 baseline at two camera speeds, using identical source
+and reference frames for each setting at the same speed.
+
+#### Scenario: Correct a midpoint
+
+- **WHEN** correction is enabled and the generated frame is ready
+- **THEN** a compute pass reads only the two real endpoints and its own generated pixel before scoring and display
+- **AND** source frames and the independent reference remain unchanged
+
+#### Scenario: Uncertain correspondence
+
+- **WHEN** neither a supported solid edge nor a confident patch match is available
+- **THEN** the generated pixel remains unchanged
+
+#### Scenario: Compare measurements
+
+- **WHEN** a log has another multiplier, incorrect filter order or a changed reference signature or blend error at the same speed
+- **THEN** analysis rejects the comparison

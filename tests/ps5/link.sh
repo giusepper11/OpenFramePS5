@@ -134,6 +134,7 @@ if [[ $profile == present || $profile == lab-* ]]; then
         if [[ ${OF_SURFACE18:-0} == 1 ]]; then flags+=(-DLAB_API18); fi
         if [[ ${OF_SURFACE19:-0} == 1 ]]; then flags+=(-DLAB_GPU19); fi
         if [[ ${OF_SURFACE20:-0} == 1 ]]; then flags+=(-DLAB_GEN20); fi
+        if [[ ${OF_SURFACE28:-0} == 1 ]]; then flags+=(-DLAB_X2_28); fi
         if [[ ${OF_SURFACE27:-0} == 1 ]]; then flags+=(-DLAB_REFERENCE27); fi
         if [[ ${OF_SURFACE26:-0} == 1 ]]; then flags+=(-DLAB_MULTI26); fi
         if [[ ${OF_SURFACE25:-0} == 1 ]]; then flags+=(-DLAB_DISPLAY25); fi
@@ -381,7 +382,9 @@ cp "$archive" "$out/"
     if [[ $profile == present ]]; then
         echo "Present Lab: v3 GPU sources and paced SDR compute"
     elif [[ $profile == lab-* ]]; then
-        if [[ ${OF_SURFACE27:-0} == 1 ]]; then
+        if [[ ${OF_SURFACE28:-0} == 1 ]]; then
+            echo "Present Lab: v28 NGP1 X2 occlusion private local use only $profile"
+        elif [[ ${OF_SURFACE27:-0} == 1 ]]; then
             echo "Present Lab: v27 NGP1 fractional quality private local use only $profile"
         elif [[ ${OF_SURFACE26:-0} == 1 ]]; then
             echo "Present Lab: v26 NGP1 X2/X3/X4 private local use only $profile"

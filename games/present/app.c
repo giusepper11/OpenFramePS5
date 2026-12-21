@@ -527,7 +527,12 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         bridge_application(lab);
 #endif
 #ifdef LAB_REFERENCE27
+#ifdef LAB_X2_28
+        unsigned step=phase<4?12:48;
+        if (phases[phase].factor!=2 || !gpu_correction(phase%4)) return 0;
+#else
         unsigned step=phase<3?12:48;
+#endif
         if (!fraction_begin(phases[phase].factor,step)) return 0;
 #endif
         if (!bridge_phase(phases[phase].pairs,phases[phase].repeat)) return 0;
@@ -601,6 +606,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
             phase,phases[phase].flow?25:24,w,h,fps,budget,render95+mid95,selected);
 #endif
 #ifdef LAB_REFERENCE27
+#ifdef LAB_X2_28
+        LOG("correction phase=%u filter=%u\n",phase,phase%4);
+#endif
         for (unsigned j=0;j<x-1;j++) {
             const fraction_stats *q=&m.quality27[j];
             if (q->frames!=count) return 0;
@@ -618,7 +626,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_REFERENCE27
+#ifdef LAB_X2_28
+    LOG("build=28 SPONZA LSFG 4.0 dual Vulkan X2 occlusion\n");
+#elif defined(LAB_REFERENCE27)
     LOG("build=27 SPONZA LSFG 4.0 dual Vulkan fractional quality\n");
 #elif defined(LAB_MULTI26)
     LOG("build=26 SPONZA LSFG 4.0 dual Vulkan X2 X3 X4\n");
@@ -674,7 +684,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_REFERENCE27
+#ifdef LAB_X2_28
+    LOG("surface=28 route=%d distinct_devices=%d\n",route,route==28);
+#elif defined(LAB_REFERENCE27)
     LOG("surface=27 route=%d distinct_devices=%d\n",route,route==27);
 #elif defined(LAB_MULTI26)
     LOG("surface=26 route=%d distinct_devices=%d\n",route,route==26);

@@ -20,6 +20,9 @@ int bridge_finish(void);
 void bridge_close(void);
 void *bridge_pages(void);
 int bridge_mode(void);
+#ifdef LAB_X2_28
+int gpu_correction(unsigned mode);
+#endif
 #ifdef LAB_REFERENCE27
 #include "fraction.h"
 int fraction_begin(unsigned factor,unsigned step);
