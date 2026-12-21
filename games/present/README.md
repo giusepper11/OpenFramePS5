@@ -1,5 +1,32 @@
 # OpenFrame Present Lab
 
+## Lab 44 — RAGE integration checkpoint
+
+Keep [OpenFrame Graphics Middleware (OGM)](ogm/README.md) as the
+private adapter for LSFG 4.0 X2. Pause work on additional inputs until
+a renderer can supply live frames. OGM checks image metadata, records
+the copy and generation commands, and tracks presentation order. The
+renderer still owns the images, synchronization and display queue.
+
+| Evidence | What it establishes |
+|---|---|
+| [Lab 40](ogm/README.md#lab-40-on-ps5-slim) | PS5 replay of two GTA VI recordings confirmed 180 midpoints with zero direct fallbacks. The game was closed. |
+| [Lab 42](lab42/README.md) | The host generated midpoints from recorded images. The PS5 probe received no image offer in 501 checks with GTA VI open. |
+| [Lab 43](lab43/README.md) | Two synthetic frames passed a same-process PS5 loopback. The separate game input received no offer in 501 checks. |
+
+These observations cover only the tested interfaces and time windows.
+Lab 44 added no transport and ran no hardware capture. Avcap2 remains
+an untested option for recording composited output. Such a recording
+would leave renderer ownership and in-game presentation unverified.
+
+Resume with a cooperating renderer that can supply two consecutive
+resolved color frames from one session. Verify when each frame is ready
+and when its storage may be reused. Then verify one generated midpoint
+and the next real frame on the game's presentation path before measuring
+live frame rate or latency.
+
+## Lab index
+
 [Lab 43](lab43/README.md) adds a shared BGRA8 input for OGM and LSFG
 4.0 X2. The PS5 loopback passed. Live GTA VI input remains unavailable.
 
