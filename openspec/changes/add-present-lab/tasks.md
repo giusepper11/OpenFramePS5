@@ -45,3 +45,9 @@
 - [x] 7.1 Install the C99 header and document integration with a presenter.
 - [x] 7.2 Test independent streams, invalid ordering, reseeding and sustained recovery.
 - [x] 7.3 Validate Lab 18 on Sponza with the public scheduler.
+
+## 8. GPU interpolation API
+
+- [x] 8.1 Install the callback interface and document resource lifetimes.
+- [x] 8.2 Test descriptor rejection, pending work, history resets and backend failures.
+- [x] 8.3 Verify midpoint completions and history seeds on Sponza after Direct recovery.

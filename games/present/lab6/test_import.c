@@ -48,6 +48,9 @@ int main(int argc,char **argv)
 #endif
 #ifdef LAB_INTEGRATED16
     CHECK(ngp_flow(33));
+#ifdef LAB_GPU19
+    CHECK(gpu_completed()==2 && gpu_seeded()==2);
+#endif
 #elif defined(LAB_FLOW14)
     const unsigned profiles[]={50,33,25,50};
     uint64_t baseline=graph_bytes();

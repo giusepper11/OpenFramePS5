@@ -8,6 +8,9 @@
 #include "lab_blend.h"
 #ifdef LAB_NGP
 #include "ngp.h"
+#ifdef LAB_GPU19
+#include <openframe/interpolation.h>
+#endif
 #include "lab_summary.h"
 #endif
 #ifdef LAB_VIEWER
@@ -72,6 +75,39 @@ static struct {
     COMMANDS(FIELD)
 #undef FIELD
 } gpu;
+
+#if defined(LAB_GPU19) && defined(LAB_NGP)
+static of_interpolation interpolation;
+static PFN_vkGetDeviceProcAddr graph_resolver;
+
+static int graph_open(void *context)
+{
+    if (!ngp_open(context,graph_resolver)) return 1;
+    ngp_close();
+    return 0;
+}
+
+static int graph_record(void *context,void *cmd,const of_interpolation_input *a,
+                        const of_interpolation_input *b,const void *out)
+{
+    (void)context;
+    const struct final_surface *x=a->resource,*y=b->resource;
+    return x->session==a->session && y->session==b->session &&
+           x->sequence==a->sequence && y->sequence==b->sequence &&
+           !ngp_record(cmd,x,y,out);
+}
+
+static int graph_complete(void *context) { (void)context; return !ngp_complete(); }
+static void graph_reset(void *context) { (void)context; ngp_reset(); }
+static void graph_close(void *context) { (void)context; ngp_close(); }
+
+static const of_interpolation_backend graph_backend={
+    graph_open,graph_record,graph_complete,graph_reset,graph_close
+};
+
+uint64_t gpu_completed(void) { return interpolation.completed; }
+uint64_t gpu_seeded(void) { return interpolation.seeded; }
+#endif
 
 #if defined(LAB_DUAL7) && !defined(BR_PRODUCER)
 const void *viewer_device_handle(void) { return gpu.c.device; }
@@ -255,7 +291,12 @@ int gpu_open(void)
     OK(gpu.MapMemory(device,gpu.stats.memory,0,VK_WHOLE_SIZE,0,&report));
     gpu.report=report;
     OK(radv_compile(c,&summary,&gpu.summary));
+#ifdef LAB_GPU19
+    graph_resolver=GetDeviceProcAddr;
+    return of_interpolation_open(&interpolation,&graph_backend,c)?0:__LINE__;
+#else
     return ngp_open(c,GetDeviceProcAddr);
+#endif
 #else
     return 0;
 #endif
@@ -360,8 +401,13 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (direct) {
         const struct final_surface *a=&gpu.final[(id-1)%2],*b=&gpu.final[id%2];
         CHECK(a->sequence==id-1 && b->sequence==id);
+#ifdef LAB_GPU19
+        const of_interpolation_input x={a,a->session,a->sequence},y={b,b->session,b->sequence};
+        CHECK(of_interpolation_record(&interpolation,cmd,&x,&y,&resources[2]));
+#else
         int rc=ngp_record(cmd,a,b,&resources[2]);
         if (rc) return rc;
+#endif
     }
 #endif
     if (source) {
@@ -461,7 +507,11 @@ int gpu_render(const lab_frame *f)
 {
 #ifdef LAB_NGP
     if (f->slot>=gpu.count || (f->kind==MID && (!f->b || f->a!=f->b-1))) {
+#ifdef LAB_GPU19
+        of_interpolation_reset(&interpolation);
+#else
         ngp_reset();
+#endif
         return __LINE__;
     }
 #else
@@ -472,11 +522,19 @@ int gpu_render(const lab_frame *f)
 #ifdef LAB_NGP
     if (f->kind==MID) {
         int rc=dispatch(&gpu.presenter,&gpu.pass,resources,f->b);
+#ifdef LAB_GPU19
+        if (!of_interpolation_finish(&interpolation,!rc) && !rc) rc=__LINE__;
+#else
         if (!rc) rc=ngp_complete();
         if (rc) ngp_reset();
+#endif
         return rc;
     }
+#ifdef LAB_GPU19
+    if (f->kind==HOLD || !f->b) CHECK(of_interpolation_reset(&interpolation));
+#else
     if (f->kind==HOLD || !f->b) ngp_reset();
+#endif
 #endif
     return dispatch(&gpu.presenter,&gpu.pass,resources,0);
 }
@@ -492,7 +550,11 @@ void gpu_close(void)
     VkDevice device=gpu.c.device;
     if (device && gpu.DestroyDevice) {
 #ifdef LAB_NGP
+#ifdef LAB_GPU19
+        of_interpolation_close(&interpolation);
+#else
         ngp_close();
+#endif
         if (gpu.report) gpu.UnmapMemory(device,gpu.stats.memory);
         radv_retire(&gpu.c,&gpu.summary);
         radv_release(&gpu.c,&gpu.stats);

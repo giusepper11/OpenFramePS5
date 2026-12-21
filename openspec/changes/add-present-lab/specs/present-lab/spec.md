@@ -146,3 +146,25 @@ with caller-owned per-stream state and no graphics or lab dependency.
 
 - **WHEN** the adapter resets after a discontinuity with a pending midpoint
 - **THEN** the scheduler accepts input one again with cleared timing and recovery history
+
+### Requirement: Reusable GPU midpoint interface
+
+The installed C99 interface SHALL accept caller-owned backend callbacks,
+source descriptors, recording context and output without a Vulkan dependency.
+
+#### Scenario: Pending pair
+
+- **WHEN** a valid adjacent pair is recorded
+- **THEN** the stream rejects another record, reset or close until finish
+- **AND** only confirmed GPU success and backend completion advance history
+
+#### Scenario: Invalid descriptors
+
+- **WHEN** an input pair crosses sessions, wraps its sequence or aliases a descriptor
+- **THEN** the interface rejects the pair before calling the backend
+
+#### Scenario: Rebuilding history
+
+- **WHEN** the first pair arrives or interpolation resumes after a gap, session change or backend failure
+- **THEN** the backend starts with invalidated history and seeds both endpoints
+- **AND** successful adjacent pairs reuse the previous endpoint

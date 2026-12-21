@@ -188,3 +188,49 @@ so X2 can resume on adjacent inputs. When the stream breaks, cancel
 outstanding work safely, clear interpolation history, confirm a new
 seed and reset before reusing ID 1. Reset also clears counters and
 any outstanding midpoint. Invalid ordering leaves state unchanged.
+
+## Optional GPU interpolation
+
+`<openframe/interpolation.h>` defines a header-only C99 interface for
+one midpoint per adjacent pair. Supply a backend with open, record,
+complete, reset and close callbacks. The SDK ships no model or shaders
+for this interface. The presenter owns submission, synchronization,
+resource lifetime and fallback to the real frame.
+
+Zero-initialize one `of_interpolation` per stream and call
+`of_interpolation_open(&stream, &backend, user)` once. The stream copies
+the callback table and borrows the user context. Serialize calls and
+keep the context alive until close. An open callback that fails must
+clean up its own partial allocations. All status returns use nonzero
+for success.
+
+After both producers have finished, record into a caller-owned command
+buffer. Use a nonzero session ID for one uninterrupted sequence of
+source frames. The following sketch assumes the adapter provides
+backend-specific descriptors and a submission helper.
+
+```c
+of_interpolation_input a = {previous, session, id - 1};
+of_interpolation_input b = {current, session, id};
+if (!of_interpolation_record(&stream, commands, &a, &b, output)) {
+    discard_commands(commands);
+    return 0;
+}
+int ready = submit_and_wait(commands);
+return of_interpolation_finish(&stream, ready);
+```
+
+The record callback receives descriptors valid during the call and
+checks native aliasing, readiness, device, format and capacity. Keep
+the underlying resources alive through GPU retirement. Discard partial
+commands on recording failure. Call finish exactly once per accepted
+record. Report success only after fence confirmation. If the wait
+fails, ensure work has retired before reusing or destroying resources.
+No second record, reset or close is accepted while a pair is pending.
+
+The backend must seed both endpoints after reset. The interface resets
+on a new session or a gap, including a return from Direct. A failed
+record callback, submission or completion invalidates history. Use
+`of_interpolation_reset` explicitly for a cut without a sequence gap.
+Only successful completions advance the counters. Close with
+`of_interpolation_close` after retiring the last pair.

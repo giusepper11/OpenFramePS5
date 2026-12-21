@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 19](surface19.md) verifies fence-confirmed GPU midpoint
+generation and history recovery through the C99 interpolation API.
+
 [Surface Lab 18](surface18.md) runs Sponza through the installed C99
 pacing API and compares its decisions with Lab 17.
 

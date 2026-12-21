@@ -412,6 +412,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         (unsigned long long)graph_bytes(),(unsigned long long)probe_bytes(),2*BR_STRIDE,n*STRIDE);
     for (phase=0;phase<sizeof phases/sizeof phases[0];phase++) {
         unsigned scene=0,mode=phases[phase].mode;
+#ifdef LAB_GPU19
+        uint64_t completed=gpu_completed(),seeded=gpu_seeded();
+#endif
 #ifdef LAB_FLOW14
         if (!ngp_flow(phases[phase].flow)) { LOG("graph switch failed phase=%u\n",phase); return 0; }
 #endif
@@ -453,6 +456,10 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         if (p.error) { LOG("source failed line=%d\n",p.error); return 0; }
         if (result!=1) return result;
         summary(&m,&s,s.shown-1,&p);
+#ifdef LAB_GPU19
+        LOG("interpolation phase=%u completed=%llu seeded=%llu\n",phase,
+            (unsigned long long)(gpu_completed()-completed),(unsigned long long)(gpu_seeded()-seeded));
+#endif
         /* The last slot stays on screen while the next phase primes history. */
         slot=(slot+s.shown)%n;
     }
@@ -461,7 +468,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_API18
+#ifdef LAB_GPU19
+    LOG("build=19 " LAB_NAME " LSFG 4.0 dual Vulkan interpolation\n");
+#elif defined(LAB_API18)
     LOG("build=18 " LAB_NAME " LSFG 4.0 dual Vulkan pacing\n");
 #elif defined(LAB_PORTABLE17)
     LOG("build=17 " LAB_NAME " LSFG 4.0 dual Vulkan portable\n");
@@ -505,7 +514,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_API18
+#ifdef LAB_GPU19
+    LOG("surface=19 route=%d distinct_devices=%d\n",route,route==19);
+#elif defined(LAB_API18)
     LOG("surface=18 route=%d distinct_devices=%d\n",route,route==18);
 #elif defined(LAB_PORTABLE17)
     LOG("surface=17 route=%d distinct_devices=%d\n",route,route==17);

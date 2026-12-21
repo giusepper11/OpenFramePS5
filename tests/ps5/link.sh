@@ -132,6 +132,7 @@ if [[ $profile == present || $profile == lab-* ]]; then
         flags+=(-DLAB_FLOW14)
         if [[ ${OF_SURFACE17:-0} == 1 ]]; then flags+=(-DLAB_PORTABLE17); fi
         if [[ ${OF_SURFACE18:-0} == 1 ]]; then flags+=(-DLAB_API18); fi
+        if [[ ${OF_SURFACE19:-0} == 1 ]]; then flags+=(-DLAB_GPU19); fi
         if [[ ${OF_SURFACE16:-0} == 1 ]]; then
             flags+=(-DLAB_INTEGRATED16 -DLAB_RECOVERY13 -DLAB_ADAPTIVE11 -DLAB_GUARD12)
         fi
@@ -371,7 +372,9 @@ cp "$archive" "$out/"
     if [[ $profile == present ]]; then
         echo "Present Lab: v3 GPU sources and paced SDR compute"
     elif [[ $profile == lab-* ]]; then
-        if [[ ${OF_SURFACE18:-0} == 1 ]]; then
+        if [[ ${OF_SURFACE19:-0} == 1 ]]; then
+            echo "Present Lab: v19 NGP1 flow 33 interpolation private local use only $profile"
+        elif [[ ${OF_SURFACE18:-0} == 1 ]]; then
             echo "Present Lab: v18 NGP1 flow 33 pacing private local use only $profile"
         elif [[ ${OF_SURFACE17:-0} == 1 ]]; then
             echo "Present Lab: v17 NGP1 flow 33 portable private local use only $profile"

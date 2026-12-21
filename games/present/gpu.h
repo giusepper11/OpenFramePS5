@@ -20,6 +20,10 @@ uint32_t *gpu_history(unsigned index);
 #ifdef LAB_NGP
 const uint32_t *gpu_summary(void);
 #endif
+#ifdef LAB_GPU19
+uint64_t gpu_completed(void);
+uint64_t gpu_seeded(void);
+#endif
 int gpu_render(const lab_frame *frame);
 void gpu_detach(void);
 void gpu_close(void);
