@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Lab 42](lab42/README.md) accepts final Vulkan images from a cooperative
+GTA VI provider. The PS5 test found no live source for the game.
+
 [Lab 41](ogm/live41.md) feeds live Sponza render targets to LSFG 4.0 X2
 through the middleware on two Vulkan devices.
 

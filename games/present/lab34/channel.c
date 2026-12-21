@@ -24,7 +24,11 @@ typedef struct {
 static int channel_name(char name[64],int app)
 {
     if (!lab34_target(app)) return 0;
-#ifdef LAB_HOST
+#if defined(LAB_RAGE42) && defined(LAB_HOST)
+    snprintf(name,64,"/openframe-test42-%d",app);
+#elif defined(LAB_RAGE42)
+    snprintf(name,64,"/openframe-x2-42-%d",app);
+#elif defined(LAB_HOST)
     snprintf(name,64,"/openframe-test34-%d",app);
 #else
     snprintf(name,64,"/openframe-x2-34-%d",app);

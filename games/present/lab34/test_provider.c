@@ -34,6 +34,11 @@ static FILE *clip;
 static unsigned index34,flips;
 static unsigned seeded,retired;
 
+#ifdef LAB_RAGE42
+const uint32_t *test_pixels(unsigned i) { return data[i]; }
+unsigned test_pairs=2;
+#endif
+
 static VkMappedMemoryRange range(unsigned i)
 {
     return (VkMappedMemoryRange){.sType=VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
@@ -50,7 +55,11 @@ static void read_frame(unsigned i)
 static int acquire(void *user,x2_pair *p)
 {
     (void)user;
+#ifdef LAB_RAGE42
+    if (index34==test_pairs) return 0;
+#else
     if (index34==2) return 0;
+#endif
     unsigned a=index34%2,b=1-a;
     if (!index34 && !seeded) read_frame(a);
     read_frame(b);
