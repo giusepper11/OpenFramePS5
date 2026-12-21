@@ -36,6 +36,60 @@ to that path. Use the embedded API's declared output format and extent.
 | History | Test the first frame, a valid pair, a cut, an abandoned recording and restart. Never display stale output after a reset or commit a pair that did not execute. |
 | Presentation | Compare actual displayed real and generated counts with recorded and submitted counts. Check missed deadlines and frame intervals independently of average FPS. |
 
+## First capture from an external renderer
+
+Start with a fixed [processing extent](fg-vulkan.md#image-contract), linear
+SDR and a 30 Hz render cadence on a fixed 60 Hz display. Record a short
+camera pan past a moving opaque object with a visible text overlay.
+
+- Capture two consecutive real frames with pre-UI scene color, device depth
+  and motion vectors. Identify each frame and describe where color was taken
+  relative to temporal AA or upscaling, motion blur and tone mapping. Supply
+  the native formats, extents, transfer function, depth projection, near and
+  far planes, motion direction and units, jitter, and any discontinuity flags.
+- Capture the overlay separately or retain the host's UI composition pass
+  for playback. Include a frame with the overlay applied for comparison.
+- Check a known translation before testing the pan. A feature moving four
+  pixels right and two up should have motion `(-4, +2)` in the recorder's
+  previous-minus-current convention after jitter removal. Check that nearer
+  geometry has smaller forward device depth after conversion. Then inspect
+  newly exposed areas and verify that text stays sharp on both output frames.
+
+Use the captures to check input conversions and inspect the generated
+midpoint. To exercise [the recorder](fg-vulkan.md#integrate), upload converted
+inputs on a compatible Vulkan device. Validate display scheduling separately
+on the intended renderer and display.
+
+## 30 Hz rendering on a 60 Hz display
+
+With sufficient display buffering, consecutive real frames `A`, `B` and `C`
+produce the following display order. The slot times are relative to the
+first displayed frame, with simulation and input on the host's usual cadence.
+
+| Display time | Ready on time | Midpoint for `A`–`B` misses its deadline |
+|---:|---|---|
+| 0 ms | `A` | `A` |
+| 16.67 ms | Midpoint of `A` and `B` | Keep `A` visible |
+| 33.33 ms | `B` | `B` |
+| 50.00 ms | Midpoint of `B` and `C` | Midpoint of `B` and `C`, if ready |
+| 66.67 ms | `C` | `C` |
+
+`B` must finish rendering early enough for interpolation and composition to
+meet the 16.67 ms slot. Include the resulting display buffering in the
+latency comparison with real-only playback. On a missed midpoint, keep the
+next real frame on its scheduled slot and retire submitted GPU work normally.
+Call `of_fg_complete` after GPU completion even if the host skipped displaying
+the generated image. If a real endpoint is missing or the camera cuts, set
+`reset` on the next recording and display the real frame for that reset.
+
+For each test run, log the endpoint IDs, GPU render and midpoint completion
+times, requested display times, actual flips, and any skipped midpoint.
+Use a shared timebase or record how the clocks were correlated. Deliberately
+miss one midpoint deadline and verify that the real-frame flip IDs and
+cadence match the planned schedule. Compare a consistently defined
+sample-to-flip delta against the real-only run. Controller and panel response
+require separate instrumentation.
+
 ## Cost and acceptance
 
 1. Reproduce a fixed camera sequence with generation disabled and enabled.
