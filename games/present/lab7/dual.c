@@ -26,6 +26,51 @@ enum { ALIGNMENT=2*1024*1024, CAPACITY=2*BR_STRIDE };
 static void *pages;
 static unsigned next_frame;
 static int connected;
+#ifdef LAB_CAPTURE23
+#include "../../drift-gate/live.h"
+#include <string.h>
+#ifdef LAB_HOST
+#include <time.h>
+#else
+extern uint64_t sceKernelGetProcessTime(void);
+#endif
+static drift_live drift;
+static unsigned application=21,grids[BR_COUNT];
+static uint64_t first_capture,last_capture;
+void bridge_application(unsigned lab)
+{
+    application=lab;
+    first_capture=last_capture=0;
+    drift_live_start(&drift);
+}
+unsigned bridge_grid(unsigned id) { return grids[id]; }
+unsigned bridge_captured(void) { return drift.sequence; }
+unsigned bridge_ticks(void) { return drift.game.tick; }
+uint64_t bridge_span(void) { return last_capture-first_capture; }
+static uint64_t capture_time(void)
+{
+#ifdef LAB_HOST
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (uint64_t)t.tv_sec*1000000+t.tv_nsec/1000;
+#else
+    return sceKernelGetProcessTime();
+#endif
+}
+static int capture_frame(void *slot,const uint32_t *pixels,unsigned id,uint64_t timestamp)
+{
+    if (id!=next_frame || id>=BR_COUNT || (id && timestamp<=last_capture)) return 0;
+    if (!id) first_capture=timestamp;
+    last_capture=timestamp;
+    unsigned hash=2166136261u;
+    for (unsigned y=90;y<LAB_H;y+=180) for (unsigned x=120;x<LAB_W;x+=240)
+        hash=(hash^pixels[y*LAB_W+x])*16777619u;
+    grids[id]=hash;
+    memcpy(slot,pixels,BR_BYTES);
+    __asm__ volatile("mfence" ::: "memory");
+    return 1;
+}
+#endif
 #ifdef LAB_QUALITY15
 #include "../quality.inc"
 #endif
@@ -57,7 +102,9 @@ int bridge_connect(void)
 #endif
     rc=orbit_import_history(pages,BR_STRIDE);
     if (rc) return -rc;
-#ifdef LAB_GEN20
+#ifdef LAB_CAPTURE23
+    connected=23;
+#elif defined(LAB_GEN20)
     connected=20;
 #elif defined(LAB_GPU19)
     connected=19;
@@ -99,6 +146,14 @@ int bridge_receive(unsigned id,void *target)
     int rc=0;
 #ifdef LAB_BENCH9
     if (id>=expected) return 0;
+#ifdef LAB_CAPTURE23
+    if (application>=22) {
+        uint64_t timestamp=application==23?capture_time():((uint64_t)id*1000000+29)/30;
+        if (!drift_live_frame(&drift,timestamp,capture_frame,target)) return 0;
+        ++next_frame;
+        return 1;
+    }
+#endif
 #ifdef LAB_QUALITY15
     if (id) {
         hangar_tick(id*step15-step15/2);

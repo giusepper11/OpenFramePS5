@@ -191,3 +191,30 @@ and display confirmations for a seeded stream.
 - **WHEN** a source belongs to a different session or arrives before the real confirmation
 - **THEN** the stream rejects it without advancing the sequence
 - **AND** a failed GPU finish requires a new seed before another input can be accepted
+
+### Requirement: Vulkan source adapter
+
+The installed Vulkan adapter SHALL accept adjacent ready BGRA8 sRGB
+storage buffers on the configured device and a distinct output buffer.
+
+#### Scenario: Invalid buffer metadata
+
+- **WHEN** a source has the wrong device, readiness, pitch, format, capacity, session or sequence, or the destination aliases an input or is too small
+- **THEN** recording is rejected without invoking the backend or consuming the pending pair
+
+### Requirement: Cooperative final color capture
+
+The presenter SHALL support application-supplied final color with ordered
+publication and keep the source independently runnable without Vulkan.
+
+#### Scenario: Deterministic Drift Gate replay
+
+- **WHEN** the application publishes frames at deterministic 30 Hz timestamps
+- **THEN** the presenter verifies each real grid against the supplied surface including the seed
+- **AND** fixed and adaptive runs agree on the final real grid
+
+#### Scenario: Live application clock
+
+- **WHEN** the producer requests a new application frame using the monotonic clock
+- **THEN** the game advances according to elapsed time and publishes its current image
+- **AND** the capture rejects duplicate timestamps or sequence numbers and checks the frame count against real confirmations

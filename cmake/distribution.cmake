@@ -19,6 +19,7 @@ function(verify prefix)
         "include/openframe/fsr31.h"
         "include/openframe/openframe.h"
         "include/openframe/generation.h"
+        "include/openframe/generation_vulkan.h"
         "include/openframe/interpolation.h"
         "include/openframe/pacing.h"
         "lib/cmake/OpenFrame/OpenFrameConfig-release.cmake"
@@ -35,7 +36,7 @@ function(verify prefix)
     same_file("${root}/LICENSE" "${prefix}/share/OpenFrame/LICENSE")
     same_file("${root}/docs/adapter.md" "${prefix}/share/OpenFrame/adapter.md")
     same_file("${root}/examples/adapter.c" "${prefix}/share/OpenFrame/examples/adapter.c")
-    foreach(header IN ITEMS fsr31.h openframe.h generation.h interpolation.h pacing.h)
+    foreach(header IN ITEMS fsr31.h openframe.h generation.h generation_vulkan.h interpolation.h pacing.h)
         same_file("${root}/include/openframe/${header}" "${prefix}/include/openframe/${header}")
     endforeach()
 endfunction()

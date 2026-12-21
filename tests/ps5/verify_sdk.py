@@ -6,6 +6,7 @@ import sys
 prefix, shader = map(Path, sys.argv[1:])
 repo = Path(__file__).resolve().parents[2]
 sources = {
+    "include/openframe/generation_vulkan.h": repo / "include/openframe/generation_vulkan.h",
     "include/openframe/generation.h": repo / "include/openframe/generation.h",
     "include/openframe/interpolation.h": repo / "include/openframe/interpolation.h",
     "include/openframe/pacing.h": repo / "include/openframe/pacing.h",
@@ -28,4 +29,4 @@ if (prefix / notice).read_bytes() != expected or b"THE SOFTWARE." not in expecte
 members = check_output(["llvm-ar", "t", prefix / archive], text=True).splitlines()
 if members != [name + ".o" for name in "plan fsr31 validate pass temporal flow generation playback session".split()]:
     sys.exit("Unexpected native SDK archive members")
-print("Verified nine local SDK files and nine archive members")
+print("Verified ten local SDK files and nine archive members")

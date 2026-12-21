@@ -57,3 +57,9 @@
 - [x] 9.1 Install the combined interface and document the display confirmation order.
 - [x] 9.2 Exercise X2, Direct recovery, invalid ordering and failed GPU work in C99.
 - [x] 9.3 Cross-check submitted and displayed counts on the PS5.
+
+## 10. Vulkan adapter and cooperative sources
+
+- [x] 10.1 Validate typed Vulkan descriptors and exercise the adapter with Sponza.
+- [x] 10.2 Run Drift Gate independently and deliver its final color through a callback.
+- [x] 10.3 Check application-clock capture, source signatures and recovery on PS5.

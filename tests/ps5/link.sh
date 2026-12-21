@@ -134,6 +134,10 @@ if [[ $profile == present || $profile == lab-* ]]; then
         if [[ ${OF_SURFACE18:-0} == 1 ]]; then flags+=(-DLAB_API18); fi
         if [[ ${OF_SURFACE19:-0} == 1 ]]; then flags+=(-DLAB_GPU19); fi
         if [[ ${OF_SURFACE20:-0} == 1 ]]; then flags+=(-DLAB_GEN20); fi
+        if [[ ${OF_SURFACE23:-0} == 1 ]]; then
+            flags+=(-DLAB_CAPTURE23)
+            units+=(game live)
+        fi
         if [[ ${OF_SURFACE16:-0} == 1 ]]; then
             flags+=(-DLAB_INTEGRATED16 -DLAB_RECOVERY13 -DLAB_ADAPTIVE11 -DLAB_GUARD12)
         fi
@@ -198,6 +202,7 @@ if [[ $profile == present || $profile == lab-* ]]; then
         source_file="$game/$unit.c"
         if [[ $unit == pass ]]; then source_file="$src/../../src/radv/pass.c"; fi
         case $unit in camera|scene|render) source_file="$game/../sponza/$unit.c" ;; esac
+        case $unit in game|live) source_file="$game/../drift-gate/$unit.c" ;; esac
         target_cc -std=c99 -Wall -Wextra -Werror "${flags[@]}" -I"$driver/include" -I"$src/../../src/radv" \
             -I"$out" -c "$source_file" -o "$out/$unit.o"
         objects+=("$out/$unit.o")
@@ -373,7 +378,9 @@ cp "$archive" "$out/"
     if [[ $profile == present ]]; then
         echo "Present Lab: v3 GPU sources and paced SDR compute"
     elif [[ $profile == lab-* ]]; then
-        if [[ ${OF_SURFACE20:-0} == 1 ]]; then
+        if [[ ${OF_SURFACE23:-0} == 1 ]]; then
+            echo "Present Lab: v23 NGP1 flow 33 capture private local use only $profile"
+        elif [[ ${OF_SURFACE20:-0} == 1 ]]; then
             echo "Present Lab: v20 NGP1 flow 33 generation private local use only $profile"
         elif [[ ${OF_SURFACE19:-0} == 1 ]]; then
             echo "Present Lab: v19 NGP1 flow 33 interpolation private local use only $profile"

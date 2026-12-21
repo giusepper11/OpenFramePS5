@@ -4,6 +4,13 @@
 enum { BR_STRIDE=10*1024*1024, BR_BYTES=LAB_W*LAB_H*4, BR_COUNT=LAB_PAIRS+1 };
 enum { LOCAL, SHARED_COPY, STREAM_COPY, IMPORTED };
 int bridge_connect(void);
+#ifdef LAB_CAPTURE23
+void bridge_application(unsigned lab);
+unsigned bridge_grid(unsigned id);
+unsigned bridge_captured(void);
+unsigned bridge_ticks(void);
+uint64_t bridge_span(void);
+#endif
 int bridge_receive(unsigned id,void *target);
 int bridge_finish(void);
 void bridge_close(void);

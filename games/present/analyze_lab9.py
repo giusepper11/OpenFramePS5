@@ -1,4 +1,4 @@
-"""Validate one Lab 9–20 console run and write a phase table to stdout."""
+"""Validate one Lab 9–23 console run and write a phase table to stdout."""
 import csv
 import math
 import re
@@ -80,9 +80,9 @@ PLAN16 = [
         (600, 300, 0), (600, 300, 1), (900, 0, 1), (5400, 300, 1))
 ]
 PLANS = {9: PLAN, 10: PLAN10, 11: PLAN11, 12: PLAN12, 13: PLAN13, 14: PLAN14,
-         15: PLAN15, 16: PLAN16, 17: PLAN16[:-1], 18: PLAN16[:-1], 19: PLAN16[:-1], 20: PLAN16[:-1]}
+         15: PLAN15, 16: PLAN16, 17: PLAN16[:-1], 18: PLAN16[:-1], 19: PLAN16[:-1], 20: PLAN16[:-1], 23: PLAN16[:-1]}
 KINDS = {9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
-         14: "flow", 15: "quality", 16: "integrated", 17: "portable", 18: "pacing", 19: "interpolation", 20: "generation"}
+         14: "flow", 15: "quality", 16: "integrated", 17: "portable", 18: "pacing", 19: "interpolation", 20: "generation", 23: "capture"}
 
 
 def require(ok, reason):
@@ -118,7 +118,10 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     kind = KINDS[version]
     build = take(f"build={version} ")
     scene = build.split(" LSFG ", 1)[0]
-    require(scene == "HANGAR RT" or (version >= 17 and scene == "SPONZA"), "unknown viewer")
+    if version == 23:
+        require(scene == "MIXED", "missing application switch")
+    else:
+        require(scene == "HANGAR RT" or (version >= 17 and scene == "SPONZA"), "unknown viewer")
     require(build == f"{scene} LSFG 4.0 dual Vulkan {kind}", "build mismatch")
     take(f"surface={version} route={version} distinct_devices=1")
     take(f"route={version} input=import import_error_line=0")
@@ -136,7 +139,9 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         start = fields("begin", "phase mode pairs repeat")
         if version >= 17:
             start["scene"] = scene
-            if scene == "SPONZA":
+            if version == 23:
+                start["scene"] = "SPONZA" if index < 3 else "DRIFT GATE"
+            if scene in ("SPONZA", "MIXED"):
                 settings[0] = 0
         if version >= 14:
             profile = fields("profile", "phase flow bytes")
@@ -190,7 +195,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     require(all(sample[k] == mem[k] for k in ("hangar", "graph")),
                             "checkpoint allocation drift")
                     start["checkpoints"] += 1
-        if version in (13, 16, 17, 18, 19, 20):
+        if version in (13, 16, 17, 18, 19, 20, 23):
             rec = fields("recovery", "phase auto direct entries returns enter resume real_late")
             require(rec["phase"] == index and rec["auto"] == settings.pop(), "recovery plan")
             require(rec["real_late"] <= pairs and rec["entries"] == rec["returns"]
@@ -205,7 +210,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                 require(not any(rec[k] for k in ("direct", "entries", "enter", "resume")),
                         "unexpected mode change")
             start.update(rec)
-        if version in (11, 12, 16, 17, 18, 19, 20):
+        if version in (11, 12, 16, 17, 18, 19, 20, 23):
             pacer = fields("pacer", "phase samples low median high changes")
             require(pacer["phase"] == index and pacer["samples"] == pairs-1-start.get("direct", 0)
                     and 7000 <= pacer["low"] <= pacer["median"] <= pacer["high"] <= 16000
@@ -216,7 +221,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             else:
                 require(pacer["low"] <= 7500, "invalid initial delay")
             start.update(pacer)
-        if version in (12, 16, 17, 18, 19, 20):
+        if version in (12, 16, 17, 18, 19, 20, 23):
             guard = fields("guard", "phase enabled misses maximum margin")
             require(guard["phase"] == index and guard["enabled"] == settings.pop(),
                     "guard plan mismatch")
@@ -246,12 +251,30 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             require(history["phase"] == index and history["completed"] == mid
                     and history["seeded"] == 1 + start["returns"], "invalid interpolation history")
             start.update(history)
-        if version == 20:
+        if version >= 20:
             stream = fields("generation", "phase confirmed midpoints direct ready")
             require(stream["phase"] == index and stream["confirmed"] == pairs
                     and stream["midpoints"] == mid and stream["direct"] == start["direct"]
                     and stream["ready"] == 1, "incomplete generation stream")
             start.update(stream)
+        if version == 23:
+            capture = fields("capture", "phase lab frames verified ticks span")
+            lab = 21 if index < 3 else 22 if index < 7 else 23
+            frames = 0 if lab == 21 else pairs + 1
+            span = capture["span"]
+            require(capture["phase"] == index and capture["lab"] == lab
+                    and capture["frames"] == capture["verified"] == frames
+                    and capture["ticks"] == span * 30 // 1000000, "invalid capture")
+            if lab == 23:
+                require(span > 0 and abs(span - result["us"]) < 250000, "invalid live clock")
+            elif lab == 22:
+                require(span == (pairs * 1000000 + 29) // 30, "invalid replay clock")
+                # Independent Drift Gate executable, 48 sampled output pixels.
+                require(work["real_sig"] == {300: "559a76e2", 600: "99b2b76a"}[pairs],
+                        "Drift Gate reference mismatch")
+            else:
+                require(span == 0, "unexpected capture clock")
+            start.update(capture)
         count = mid + pairs
         require(result["real"] == pairs and result["mid"] == mid and not result["hold"]
                 and result["us"] and not result["fallback"], "invalid presentation")
@@ -262,8 +285,11 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                 and bool(work["mid95"]) == bool(mid) and bool(work["distinct"]) == bool(mid),
                 "invalid grid or midpoint counts")
         if version >= 10:
-            require(work["changed"] == pairs and work["distinct"] == mid,
-                    "incomplete grid changes")
+            # A pixel-art source may hold a game tick or repeat sampled colors.
+            # Verify every Drift Gate source grid against its publication above.
+            require(work["distinct"] == mid, "incomplete midpoint grid changes")
+            if version != 23 or index < 3:
+                require(work["changed"] == pairs, "incomplete grid changes")
             require(0 < work["age95"] <= start["real95"]
                     and work["render95"] <= start["first95"], "inconsistent frame timing")
             require(end[renderer] == mem[renderer] and end["graph"] == start.get("bytes", mem["graph"]),
@@ -273,9 +299,9 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                     "source grid changed")
             require(mid_grids.setdefault((pairs, flow), work["mid_sig"]) == work["mid_sig"],
                     "midpoint replay changed")
-        if version in (12, 16, 17, 18, 19, 20):
+        if version in (12, 16, 17, 18, 19, 20, 23):
             require(start["misses"] <= result["late"], "excess guard events")
-        if ((version in (13, 16, 17, 18, 19, 20) and index in (2, 4, 6))
+        if ((version in (13, 16, 17, 18, 19, 20, 23) and index in (2, 4, 6))
                 or (version == 11 and index in (2, 4, 6, 8))
                 or (version == 12 and 1 < index <= 12 and index % 3 != 1)):
             require(all(work[k] == rows[-1][k] for k in ("real_sig", "mid_sig")),
@@ -296,7 +322,7 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 if __name__ == "__main__":
     try:
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in PLANS],
-                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20]")
+                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)
     except ValueError as error:
         sys.exit(str(error))

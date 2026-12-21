@@ -38,6 +38,9 @@ int main(int argc,char **argv)
 #ifdef LAB_GEN20
     of_generation *stream=gpu_generation();
 #endif
+#ifdef LAB_CAPTURE23
+    bridge_application(22);
+#endif
     CHECK(bridge_finish() && bridge_phase(3,0));
     for (unsigned id=0;id<=3;id++) {
         CHECK(!gpu_source(0,id));
@@ -53,6 +56,9 @@ int main(int argc,char **argv)
         }
         lab_frame real={.kind=REAL,.a=id,.b=id,.slot=1};
         CHECK(!gpu_render(&real));
+#ifdef LAB_CAPTURE23
+        CHECK(gpu_summary()[0]==bridge_grid(id));
+#endif
 #ifdef LAB_GEN20
         if (id==0 || id==2) CHECK(of_generation_seed(stream,OF_PACING_ADAPTIVE,gpu_session(),id));
         else CHECK(of_generation_real(stream,id));
@@ -76,6 +82,10 @@ int main(int argc,char **argv)
         lab_quality quality={0};
         quality_begin(2);
 #endif
+#endif
+#ifdef LAB_CAPTURE23
+    CHECK(bridge_captured()==4 && bridge_ticks()==3);
+    bridge_application(21);
 #endif
     CHECK(bridge_finish() && bridge_phase(LAB_PAIRS,1));
 #if defined(LAB_LATENCY10) && !defined(LAB_FLOW14)

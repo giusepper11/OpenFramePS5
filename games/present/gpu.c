@@ -8,6 +8,9 @@
 #include "lab_blend.h"
 #ifdef LAB_NGP
 #include "ngp.h"
+#ifdef LAB_CAPTURE23
+#include <openframe/generation_vulkan.h>
+#endif
 #ifdef LAB_GPU19
 #include <openframe/interpolation.h>
 #endif
@@ -97,10 +100,27 @@ static int graph_record(void *context,void *cmd,const of_interpolation_input *a,
                         const of_interpolation_input *b,const void *out)
 {
     (void)context;
+#ifdef LAB_CAPTURE23
+    const of_vk_source *src[2]={a->resource,b->resource};
+    const of_vk_target *dst=out;
+    struct radv_resource buffers[3]={0};
+    struct final_surface local[2];
+    for (unsigned i=0;i<2;i++) {
+        const of_vk_source *v=src[i];
+        buffers[i]=(struct radv_resource){.type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                         .buffer=v->buffer,.size=v->bytes};
+        local[i]=(struct final_surface){v->device,&buffers[i],v->session,v->sequence,
+                                        v->width,v->height,v->pitch,v->format,v->ready};
+    }
+    buffers[2]=(struct radv_resource){.type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                     .buffer=dst->buffer,.size=dst->bytes};
+    return !ngp_record(cmd,&local[0],&local[1],&buffers[2]);
+#else
     const struct final_surface *x=a->resource,*y=b->resource;
     return x->session==a->session && y->session==b->session &&
            x->sequence==a->sequence && y->sequence==b->sequence &&
            !ngp_record(cmd,x,y,out);
+#endif
 }
 
 static int graph_complete(void *context) { (void)context; return !ngp_complete(); }
@@ -416,7 +436,17 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (direct) {
         const struct final_surface *a=&gpu.final[(id-1)%2],*b=&gpu.final[id%2];
         CHECK(a->sequence==id-1 && b->sequence==id);
-#ifdef LAB_GEN20
+#ifdef LAB_CAPTURE23
+        const of_vk_generation adapter={gpu.c.device,LAB_W,LAB_H,BYTES};
+        const of_vk_target target={gpu.c.device,resources[2].buffer,resources[2].size};
+        of_vk_source input[2];
+        for (unsigned j=0;j<2;j++) {
+            const struct final_surface *v=j?b:a;
+            input[j]=(of_vk_source){v->device,v->resource->buffer,v->resource->size,v->format,
+                                    v->width,v->height,v->pitch,v->session,v->sequence,v->ready};
+        }
+        CHECK(of_vk_generation_record(&generation,&adapter,cmd,input,input+1,&target));
+#elif defined(LAB_GEN20)
         CHECK(of_generation_record(&generation,cmd,a,b,&resources[2]));
 #elif defined(LAB_GPU19)
         const of_interpolation_input x={a,a->session,a->sequence},y={b,b->session,b->sequence};

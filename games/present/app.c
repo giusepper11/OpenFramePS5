@@ -286,6 +286,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #ifdef LAB_VIEWER
         if (f.kind==REAL) {
             unsigned sig=lab_signature(out);
+#ifdef LAB_CAPTURE23
+            if (phase>=3 && sig!=bridge_grid(f.b)) {
+                LOG("capture mismatch phase=%u id=%u\n",phase,f.b);
+                return 0;
+            }
+#endif
             if (i && sig!=m->signature) ++m->changed;
             m->signature=sig;
         }
@@ -439,6 +445,10 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 #ifdef LAB_FLOW14
         if (!ngp_flow(phases[phase].flow)) { LOG("graph switch failed phase=%u\n",phase); return 0; }
 #endif
+#ifdef LAB_CAPTURE23
+        unsigned lab=phase<3?21:phase<7?22:23;
+        bridge_application(lab);
+#endif
         if (!bridge_phase(phases[phase].pairs,phases[phase].repeat)) return 0;
 #ifdef LAB_QUALITY15
         quality_begin(phases[phase].step);
@@ -486,6 +496,10 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         LOG("generation phase=%u confirmed=%u midpoints=%u direct=%u ready=%u\n",
             phase,stream->confirmed,stream->midpoints,stream->direct,stream->stage==OF_GEN_READY);
 #endif
+#ifdef LAB_CAPTURE23
+        LOG("capture phase=%u lab=%u frames=%u verified=%u ticks=%u span=%llu\n",phase,lab,
+            bridge_captured(),lab==21?0:m.counts[REAL]+1,bridge_ticks(),(unsigned long long)bridge_span());
+#endif
         /* The last slot stays on screen while the next phase primes history. */
         slot=(slot+s.shown)%n;
     }
@@ -494,7 +508,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_GEN20
+#ifdef LAB_CAPTURE23
+    LOG("build=23 MIXED LSFG 4.0 dual Vulkan capture\n");
+#elif defined(LAB_GEN20)
     LOG("build=20 " LAB_NAME " LSFG 4.0 dual Vulkan generation\n");
 #elif defined(LAB_GPU19)
     LOG("build=19 " LAB_NAME " LSFG 4.0 dual Vulkan interpolation\n");
@@ -542,7 +558,9 @@ int main(void)
     unsigned first=2,last=4;
 #ifdef LAB_BRIDGE
     int route=error?0:bridge_connect();
-#ifdef LAB_GEN20
+#ifdef LAB_CAPTURE23
+    LOG("surface=23 route=%d distinct_devices=%d\n",route,route==23);
+#elif defined(LAB_GEN20)
     LOG("surface=20 route=%d distinct_devices=%d\n",route,route==20);
 #elif defined(LAB_GPU19)
     LOG("surface=19 route=%d distinct_devices=%d\n",route,route==19);

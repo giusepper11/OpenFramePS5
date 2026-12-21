@@ -8,22 +8,28 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out/games"
 cp -r "$here/.." "$out/games/present"
+extra=()
 variant=()
 pages=surface6-pages
 renderer=hangar
 scene_flags=(-DSP_HANGAR)
-if [[ ${2:-} == --bench1[0-9] || ${2:-} == --bench20 ]]; then
+if [[ ${2:-} == --bench1[0-9] || ${2:-} == --bench2[03] ]]; then
     variant=(-DLAB_GPU7 -DLAB_DUAL7 -DLAB_RENDERER8 -DLAB7_SMOKE -DLAB_BENCH9 -DLAB_LATENCY10)
-    if [[ $2 == --bench1[456789] || $2 == --bench20 ]]; then variant+=(-DLAB_FLOW14); export OF_SURFACE14=1; fi
-    if [[ $2 == --bench1[789] || $2 == --bench20 ]]; then
+    if [[ $2 == --bench1[456789] || $2 == --bench2[03] ]]; then variant+=(-DLAB_FLOW14); export OF_SURFACE14=1; fi
+    if [[ $2 == --bench1[789] || $2 == --bench2[03] ]]; then
         variant+=(-DLAB_PORTABLE17)
-        if [[ $2 == --bench1[89] || $2 == --bench20 ]]; then variant+=(-DLAB_API18); fi
-        if [[ $2 == --bench19 || $2 == --bench20 ]]; then variant+=(-DLAB_GPU19); fi
-        if [[ $2 == --bench20 ]]; then variant+=(-DLAB_GEN20); fi
+        if [[ $2 == --bench1[89] || $2 == --bench2[03] ]]; then variant+=(-DLAB_API18); fi
+        if [[ $2 == --bench19 || $2 == --bench2[03] ]]; then variant+=(-DLAB_GPU19); fi
+        if [[ $2 == --bench2[03] ]]; then variant+=(-DLAB_GEN20); fi
+        if [[ $2 == --bench23 ]]; then
+            variant+=(-DLAB_CAPTURE23)
+            extra=("$root"/games/drift-gate/{game,live}.c)
+            ln -s "$root/games/drift-gate" "$out/games/drift-gate"
+        fi
         renderer=sponza
         scene_flags=()
     fi
-    if [[ $2 == --bench1[6789] || $2 == --bench20 ]]; then
+    if [[ $2 == --bench1[6789] || $2 == --bench2[03] ]]; then
         variant+=(-DLAB_INTEGRATED16 -DLAB_RECOVERY13 -DLAB_ADAPTIVE11 -DLAB_GUARD12)
     fi
     if [[ $2 == --bench15 ]]; then variant+=(-DLAB_QUALITY15); fi
@@ -50,7 +56,7 @@ game=$out/games/present
 cp "$here/test_import.c" "$game/"
 bash "$game/shader.sh" "$out" --viewer
 bash "$root/games/$renderer/shaders.sh" "$out"
-if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} == --bench1[0-9] || ${2:-} == --bench20 ]]; then
+if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} == --bench1[0-9] || ${2:-} == --bench2[03] ]]; then
     mkdir source
     route=8
     if [[ $2 == --bench* ]]; then route=${2#--bench}; fi
@@ -63,7 +69,7 @@ if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} =
         -DLAB_BRIDGE -DLAB_NGP -I"$root/src/radv" -I"$root/include" -I"$out" -I"$out/source" \
         -I"${VULKAN_INCLUDE:-/usr/include}" "$game"/{lab,gpu,viewer,ngp,test_import,lab7/dual}.c \
         "$root"/games/sponza/{camera,render,scene}.c "$root/src/radv/pass.c" \
-        -pthread -l:libvulkan.so.1 -lm -o receive
+        -pthread -l:libvulkan.so.1 -lm "${extra[@]}" -o receive
     timeout 900 ./receive "$route" 1 >frames
     sha256sum frames
     echo "PASS dual Vulkan route=$route import=1"

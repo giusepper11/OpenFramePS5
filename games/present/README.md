@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Labs 21–23](surface23.md) use a Vulkan buffer adapter with
+Sponza, an independent Drift Gate replay and live game-clock capture.
+
 [Surface Lab 20](surface20.md) combines pacing and interpolation in
 one C99 stream and checks GPU completion against confirmed display flips.
 

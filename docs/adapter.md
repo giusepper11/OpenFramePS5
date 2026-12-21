@@ -277,3 +277,27 @@ all outstanding work and seed from a newly confirmed real frame. Never
 resubmit an image already queued for display. A seed resets timing and
 flip counters. Completed GPU pairs and history seeds accumulate until
 `of_generation_close`. Finish pending GPU work before closing.
+
+## Vulkan buffer adapter
+
+Include `<openframe/generation_vulkan.h>` with the Vulkan headers available.
+Use the unified stream above and replace its record call with
+`of_vk_generation_record(&stream, &adapter, cmd, &previous, &current, &target)`.
+The backend record callback receives two borrowed `of_vk_source` descriptors
+through the input resource pointers and an `of_vk_target` as its output.
+
+Set the adapter device, input dimensions and minimum output byte count
+for the backend layout. Sources are tightly packed, zero-offset BGRA8
+sRGB storage buffers. Supply actual buffer sizes, pitch in bytes, session
+and sequence. Set ready only after producer work is visible to the
+consumer. The adapter checks device identity, sizes, format, sequence,
+readiness and distinct buffer handles before recording. An invalid
+descriptor leaves the pair available for a corrected attempt.
+
+The application must guarantee valid storage usage, non-overlapping
+backing memory, ownership transfers, visibility and the correct queue
+for the command buffer. Keep both input allocations through retirement
+and retain the newest real frame for the next pair. Different devices
+need their own local handles and explicit sharing or a copy. A CPU
+publisher can copy its final image into a free mapped slot, flush
+non-coherent writes, then publish that device-local descriptor.

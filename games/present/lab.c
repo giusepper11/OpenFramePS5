@@ -127,7 +127,11 @@ void lab_overlay(uint32_t *dst,const lab_session *s)
     uint32_t accent=f->kind==MID?amber:f->kind==HOLD?0xff98aac5:mint;
     const char *mode=s->mode==DIRECT?"DIRECT":!s->enabled?"HOLD":s->mode==PACED?"PACED X2":"BUFFERED X2";
     char line[80];
-#ifdef LAB_GEN20
+#ifdef LAB_CAPTURE23
+    unsigned stage=(s->first_tag-1)/(LAB_SAMPLES+1);
+    snprintf(line,sizeof line,"LAB %u   %s   PHASE %u   %s",stage<3?21:stage<7?22:23,
+             stage<3?"SPONZA":"DRIFT GATE",stage,s->enabled?mode:"DIRECT");
+#elif defined(LAB_GEN20)
     snprintf(line,sizeof line,"LAB 20   " LAB_NAME "   PHASE %u   %s",
              (s->first_tag-1)/(LAB_SAMPLES+1),s->enabled?mode:"DIRECT");
 #elif defined(LAB_GPU19)
