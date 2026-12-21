@@ -15,6 +15,23 @@ static uint32_t reference[LAB_W*LAB_H];
 int main(int argc,char **argv)
 {
     void *out=NULL;
+#ifdef LAB_UHD31
+    VkDevice device=(VkDevice)(uintptr_t)1;
+    struct radv_resource color={.type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        .buffer=(VkBuffer)(uintptr_t)1,.size=3840*2160*4};
+    struct final_surface full={device,&color,1,1,3840,2160,15360,VK_FORMAT_B8G8R8A8_SRGB,1};
+    struct final_surface small={device,&color,1,0,1920,1080,7680,VK_FORMAT_B8G8R8A8_SRGB,1};
+    CHECK(ngp_usable(&full,device) && ngp_usable(&small,device));
+    CHECK(!ngp_adjacent(&small,&full) && !ngp_usable(&full,VK_NULL_HANDLE));
+    --color.size;
+    CHECK(!ngp_usable(&full,device) && ngp_usable(&small,device));
+    ++color.size;
+    full.pitch+=4;
+    CHECK(!ngp_usable(&full,device));
+    full.pitch-=4;
+    full.ready=0;
+    CHECK(!ngp_usable(&full,device));
+#endif
     CHECK(argc==3 && !posix_memalign(&out,2097152,2*BR_STRIDE));
     CHECK(!gpu_open() && bridge_connect()==atoi(argv[1]));
     char *pages=bridge_pages();

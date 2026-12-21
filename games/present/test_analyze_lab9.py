@@ -126,6 +126,10 @@ class Lab9(unittest.TestCase):
         log = "".join("[PresentLab] " + line + "\n" for line in fixture(30)).replace(
             "hangar=", "renderer=").replace("HANGAR RT", "SPONZA")
         _, rows = analyze(log.splitlines(), version=30)
+        with self.assertRaises(ValueError):
+            analyze(log.splitlines(), version=31)
+        uhd = log.replace("build=30", "build=31").replace("variable X2", "UHD fixture X2")
+        self.assertEqual(analyze(uhd.splitlines(), version=31)[1], rows)
         self.assertEqual(len(rows), 14)
         self.assertEqual(rows[5]["three"], 60)
         self.assertEqual(rows[12]["two"], 120)

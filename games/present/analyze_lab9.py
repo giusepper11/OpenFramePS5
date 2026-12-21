@@ -123,8 +123,12 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 
     if version is None:
         version = 11 if lab11 else 10 if lab10 else 9
-    kind = KINDS[version]
     build = take(f"build={version} ")
+    if version == 31:
+        kind = "UHD fixture X2"
+        version = 30  # Same producer route, schedule and display counters.
+    else:
+        kind = KINDS[version]
     scene = build.split(" LSFG ", 1)[0]
     if version in (25, 26, 27, 28, 29, 30):
         require(scene == "SPONZA", "unknown display source")
@@ -454,8 +458,9 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 
 if __name__ == "__main__":
     try:
-        require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in PLANS],
-                "usage: analyze_lab9.py [--lab10|--lab11|--lab12|--lab13|--lab14|--lab15|--lab16|--lab17|--lab18|--lab19|--lab20|--lab23|--lab25|--lab26|--lab27|--lab28|--lab29|--lab30]")
+        versions = sorted([*PLANS, 31])
+        require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in versions],
+                "usage: analyze_lab9.py [" + "|".join(f"--lab{v}" for v in versions) + "]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)
     except ValueError as error:
         sys.exit(str(error))

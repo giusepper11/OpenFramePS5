@@ -1,7 +1,11 @@
 #version 450
 layout(local_size_x=16,local_size_y=16) in;
 layout(std430,binding=0) readonly buffer Frame { uint bgra[]; };
+#ifdef UHD_FIXTURE
+layout(std430,binding=1) writeonly buffer Final { uint pixels[]; };
+#else
 layout(binding=1,rgba8) uniform writeonly image2D dst;
+#endif
 vec4 sampleColor(ivec2 p)
 {
     p=clamp(p,ivec2(0),ivec2(1919,1079));
@@ -10,9 +14,20 @@ vec4 sampleColor(ivec2 p)
 void main()
 {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+#ifndef UHD_FIXTURE
+    if (bgra.length()==3840*2160) {
+        imageStore(dst,p,unpackUnorm4x8(bgra[p.y*3840+p.x]).bgra);
+        return;
+    }
+#endif
     vec2 uv=(vec2(p)+0.5)*0.5-0.5;
     ivec2 q=ivec2(floor(uv));
     vec2 w=fract(uv);
-    imageStore(dst,p,mix(mix(sampleColor(q),sampleColor(q+ivec2(1,0)),w.x),
-                         mix(sampleColor(q+ivec2(0,1)),sampleColor(q+1),w.x),w.y));
+    vec4 color=mix(mix(sampleColor(q),sampleColor(q+ivec2(1,0)),w.x),
+                   mix(sampleColor(q+ivec2(0,1)),sampleColor(q+1),w.x),w.y);
+#ifdef UHD_FIXTURE
+    pixels[p.y*3840+p.x]=packUnorm4x8(color.bgra);
+#else
+    imageStore(dst,p,color);
+#endif
 }

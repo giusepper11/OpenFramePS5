@@ -657,7 +657,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 
 int main(void)
 {
-#ifdef LAB_VARIABLE30
+#ifdef LAB_UHD31
+    LOG("build=31 SPONZA LSFG 4.0 dual Vulkan UHD fixture X2\n");
+#elif defined(LAB_VARIABLE30)
     LOG("build=30 SPONZA LSFG 4.0 dual Vulkan variable X2\n");
 #elif defined(LAB_DEADLINE29)
     LOG("build=29 SPONZA LSFG 4.0 dual Vulkan X2 latency\n");

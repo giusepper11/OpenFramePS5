@@ -51,6 +51,17 @@ compares repeated and synthetic intermediate frames on 2, 3 and 4 buffers.
 OpenFrame requires renderer integration. It does not intercept frames or
 enable FG in retail games. [Host requirements](docs/fg-compatibility.md)
 
+## Community contributions and technical references
+
+We thank the authors and contributors of two projects that informed our
+research into doubling the display frame rate (X2) in GTA VI on PS5.
+
+- **[HSgod and the ViceTuner contributors](https://github.com/HSgod/ViceTuner#frame-generation)** document how Smooth 2x uses the game's motion vectors and depth to interpolate frames and how Low-Latency 2x predicts the next view.
+- **[Swordpdf and the FGNG contributors](https://github.com/Swordpdf/ps5-fgng)** document how [LSFG 4.0](https://github.com/Swordpdf/ps5-fgng/blob/lsfg4/docs/LSFG4.md) works from finished frames alone and where that approach can introduce artifacts in the HUD and across scene cuts.
+
+Our [FGNG compatibility audit](games/present/fgng-audit.md) separates
+third-party reports from what we verified on our PS5.
+
 ## Further reading
 
 [FSR reference](docs/fsr31-reference.md) · [PS5 Vulkan backend](docs/ps5-radv.md) · [Quality lab](docs/quality-lab.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)

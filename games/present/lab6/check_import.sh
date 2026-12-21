@@ -9,6 +9,10 @@ trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out/games"
 cp -r "$here/.." "$out/games/present"
 variable=0
+if [[ ${2:-} == --bench31 ]]; then
+    export OF_SURFACE31=1
+    set -- "$1" --bench30
+fi
 if [[ ${2:-} == --bench30 ]]; then
     variable=1
     set -- "$1" --bench29
@@ -35,6 +39,7 @@ if [[ ${2:-} == --bench1[0-9] || ${2:-} == --bench2[0359] ]]; then
         if [[ $2 == --bench19 || $2 == --bench2[0359] ]]; then variant+=(-DLAB_GPU19); fi
         if [[ $2 == --bench2[0359] ]]; then variant+=(-DLAB_GEN20); fi
         if ((variable)); then variant+=(-DLAB_VARIABLE30); fi
+        if [[ ${OF_SURFACE31:-0} == 1 ]]; then variant+=(-DLAB_UHD31); fi
         if [[ $2 == --bench29 ]]; then variant+=(-DLAB_DEADLINE29); fi
         if [[ $2 == --bench25 ]]; then variant+=(-DLAB_DISPLAY25); export OF_SURFACE25=1; fi
         if [[ $2 == --bench23 ]]; then

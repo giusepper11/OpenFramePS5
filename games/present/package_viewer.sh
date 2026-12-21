@@ -5,6 +5,10 @@ if [[ $# != 5 || ( $1 != hangar && $1 != sponza ) ]]; then
     exit 2
 fi
 tools=$(realpath "$(dirname "$0")/../../tests/ps5")
+if [[ ${OF_SURFACE31:-0} == 1 ]]; then
+    [[ $1 == sponza && -n ${OF_NGP_KIT:-} && ${OF_SURFACE30:-0} == 0 ]] || exit 2
+    export OF_SURFACE30=1
+fi
 if [[ ${OF_SURFACE30:-0} == 1 ]]; then
     [[ ${OF_SURFACE29:-0} == 0 ]] || exit 2
     export OF_SURFACE29=1

@@ -66,6 +66,10 @@ static struct {
     uint64_t session;
     struct radv_resource stats;
     struct radv_pass summary;
+#ifdef LAB_UHD31
+    struct radv_resource uhd[2];
+    struct radv_pass expand[2];
+#endif
 #ifdef LAB_X2_28
     struct radv_pass correction[3];
     unsigned mode;
@@ -180,6 +184,33 @@ static const VkDescriptorSetLayoutBinding probe[]={BUFFER(0),BUFFER(1),BUFFER(2)
 static const uint32_t probe_sizes[]={BYTES,BYTES,BYTES,12};
 static const struct shader summary={"summary",lab_summary,sizeof lab_summary,probe,4,{1,1,1},NULL,probe_sizes};
 const uint32_t *gpu_summary(void) { return gpu.report; }
+#ifdef LAB_UHD31
+#include "lab_uhd_fixture.h"
+enum { UHD_BYTES=3840*2160*4 };
+static const uint32_t expand_sizes[]={LAB_W*LAB_H*4,UHD_BYTES};
+static const struct shader expand={"fixture",lab_uhd_fixture,sizeof lab_uhd_fixture,
+                                   bindings,2,{16,16,1},NULL,expand_sizes};
+
+/* Simulate a producer delivering two finished UHD surfaces. Keep the
+ * original slots intact for real-frame display and signature checks. */
+static int fixture_pair(VkCommandBuffer cmd,struct final_surface pair[2])
+{
+    for (unsigned i=0;i<2;i++) {
+        struct radv_pass *p=&gpu.expand[i];
+        const struct radv_resource views[]={*pair[i].resource,gpu.uhd[i]};
+        if (!radv_bind(&gpu.c,p,views,2)) return 0;
+        gpu.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,p->pipeline);
+        gpu.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,p->layout,0,1,&p->set,0,NULL);
+        gpu.CmdDispatch(cmd,240,135,1);
+        pair[i].resource=&gpu.uhd[i];
+        pair[i].width=3840;
+        pair[i].height=2160;
+        pair[i].pitch=3840*4;
+    }
+    radv_dependency((struct barriers){.legacy=gpu.CmdPipelineBarrier},cmd);
+    return 1;
+}
+#endif
 #endif
 static const uint32_t sizes[]={BYTES,BYTES,BYTES};
 #if defined(LAB_X2_28) && defined(LAB_NGP)
@@ -354,6 +385,13 @@ int gpu_open(void)
     OK(gpu.MapMemory(device,gpu.stats.memory,0,VK_WHOLE_SIZE,0,&report));
     gpu.report=report;
     OK(radv_compile(c,&summary,&gpu.summary));
+#ifdef LAB_UHD31
+    for (unsigned i=0;i<2;i++) {
+        OK(radv_allocate(c,gpu.uhd+i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,
+                         (VkExtent3D){0},UHD_BYTES));
+        OK(radv_compile(c,&expand,gpu.expand+i));
+    }
+#endif
 #ifdef LAB_X2_28
     for (unsigned i=0;i<3;i++) OK(radv_compile(c,filters+i,gpu.correction+i));
 #endif
@@ -475,6 +513,12 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (direct) {
         const struct final_surface *a=&gpu.final[(id-1)%2],*b=&gpu.final[id%2];
         CHECK(a->sequence==id-1 && b->sequence==id);
+#ifdef LAB_UHD31
+        struct final_surface pair[]={*a,*b};
+        CHECK(fixture_pair(cmd,pair));
+        a=pair;
+        b=pair+1;
+#endif
 #if defined(LAB_CAPTURE23) || defined(LAB_DISPLAY25)
         const of_vk_generation adapter={gpu.c.device,LAB_W,LAB_H,BYTES};
         const of_vk_target target={gpu.c.device,resources[2].buffer,resources[2].size};
@@ -678,6 +722,12 @@ void gpu_close(void)
         for (unsigned i=0;i<3;i++) radv_retire(&gpu.c,gpu.correction+i);
 #endif
         radv_retire(&gpu.c,&gpu.summary);
+#ifdef LAB_UHD31
+        for (unsigned i=0;i<2;i++) {
+            radv_retire(&gpu.c,gpu.expand+i);
+            radv_release(&gpu.c,gpu.uhd+i);
+        }
+#endif
         radv_release(&gpu.c,&gpu.stats);
 #endif
         radv_retire(&gpu.c,&gpu.pass);

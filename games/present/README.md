@@ -1,5 +1,8 @@
 # OpenFrame Present Lab
 
+[Surface Lab 31](surface31.md) tests finished 4K SDR inputs to LSFG 4.0
+X2 with a Sponza fixture for the RAGE integration study.
+
 [Surface Lab 30](surface30.md) compares immediate and spaced X2
 presentation across synthetic drops and recoveries in source cadence.
 

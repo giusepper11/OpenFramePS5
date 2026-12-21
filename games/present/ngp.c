@@ -30,7 +30,8 @@ static const VkDescriptorSetLayoutBinding input_slots[]={SLOT(0,STORAGE_BUFFER),
 static const VkDescriptorSetLayoutBinding output_slots[]={SLOT(0,STORAGE_IMAGE),SLOT(1,STORAGE_BUFFER)};
 static const VkFormat in_fmt[]={VK_FORMAT_UNDEFINED,VK_FORMAT_R8G8B8A8_UNORM};
 static const VkFormat out_fmt[]={VK_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_UNDEFINED};
-static const uint32_t in_min[]={LAB_W*LAB_H*4,0},out_min[]={0,LAB_WORDS*4};
+/* Bind the exact validated view range for the shader's array length. */
+static const uint32_t in_min[]={0,0},out_min[]={0,LAB_WORDS*4};
 static const struct shader input={"input",lab_ngp_input,sizeof lab_ngp_input,input_slots,2,{16,16,1},in_fmt,in_min};
 static const struct shader tiled={"tiled",lab_ngp_tiled,sizeof lab_ngp_tiled,output_slots,2,{8,8,1},out_fmt,out_min};
 #ifdef LAB_HOST
@@ -40,7 +41,7 @@ static const struct shader output={"output",lab_ngp_output,sizeof lab_ngp_output
 static struct {
     struct radv_context *c;
     struct radv_resource image[COUNT(ng_images)],block[2],result;
-    unsigned role[5],state,valid,initialized;
+    unsigned role[5],state,valid,initialized,width,pending_width;
     uint64_t last,session,pending_last,pending_session;
     struct radv_pass pipeline[COUNT(ng_modules)],input,output,tiled;
     struct shader shaders[COUNT(ng_modules)];
@@ -277,6 +278,7 @@ int ngp_complete(void)
 #endif
     g.session=g.pending_session;
     g.last=g.pending_last;
+    g.width=g.pending_width;
     g.pending_session=0;
     g.initialized=1;
     g.valid=1;
@@ -294,30 +296,23 @@ const uint32_t *ngp_pixels(void)
 }
 
 #endif
-static int usable(const struct final_surface *s)
-{
-    return s && s->ready && s->session && s->device==g.c->device &&
-        s->width==LAB_W && s->height==LAB_H && s->pitch==LAB_W*4 &&
-        s->format==VK_FORMAT_B8G8R8A8_SRGB && s->resource &&
-        s->resource->type==VK_DESCRIPTOR_TYPE_STORAGE_BUFFER &&
-        s->resource->size>=LAB_W*LAB_H*4 && s->resource->buffer;
-}
 
 int ngp_record(VkCommandBuffer cmd,const struct final_surface *a,
                const struct final_surface *b,const struct radv_resource *destination)
 {
     if (!cmd || !destination || !g.c || g.pending_session || !ngp_adjacent(a,b) ||
-        !usable(a) || !usable(b) || a->resource->buffer==b->resource->buffer ||
+        !ngp_usable(a,g.c->device) || !ngp_usable(b,g.c->device) ||
+        a->resource->buffer==b->resource->buffer ||
         destination->buffer==a->resource->buffer || destination->buffer==b->resource->buffer) {
         ngp_reset();
         return __LINE__;
     }
-    unsigned first=!g.valid || a->session!=g.session || a->sequence!=g.last;
+    unsigned first=!g.valid || a->session!=g.session || a->sequence!=g.last || a->width!=g.width;
     unsigned start=first?0:1;
 #ifdef LAB_MULTI26
     /* Later fractions reuse both endpoints without advancing history. */
     if (subframe) {
-        if (!g.valid || b->session!=g.session || b->sequence!=g.last) {
+        if (!g.valid || b->session!=g.session || b->sequence!=g.last || b->width!=g.width) {
             ngp_reset();
             return __LINE__;
         }
@@ -333,7 +328,8 @@ int ngp_record(VkCommandBuffer cmd,const struct final_surface *a,
         g.state^=1;
         struct radv_pass in=g.input;
         in.set=g.inputs[g.state];
-        const struct radv_resource resources[]={*(i?b:a)->resource,g.image[endpoint(NEWER,g.state)]};
+        struct radv_resource resources[]={*(i?b:a)->resource,g.image[endpoint(NEWER,g.state)]};
+        resources[0].size=a->pitch*a->height;
         REQUIRE(radv_bind(g.c,&in,resources,2));
         run(cmd,&in,in.set,240,135);
         execute(cmd,0);
@@ -351,6 +347,7 @@ int ngp_record(VkCommandBuffer cmd,const struct final_surface *a,
     run(cmd,&g.output,g.output.set,240,135);
 #endif
     g.pending_last=b->sequence;
+    g.pending_width=b->width;
     g.pending_session=b->session;
     return 0;
 }
