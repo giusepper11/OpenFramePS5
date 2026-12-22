@@ -44,6 +44,17 @@ void hg_frame(sp_renderer *r,const float eye[3],unsigned profile,unsigned curren
     for (unsigned i=0;i<r->groups;i++) {
         float *now=r->tracks+12*((current%r->frames)*r->groups+i);
         float *old=r->tracks+12*((previous%r->frames)*r->groups+i);
+#ifdef LAB_COMPARE72
+        extern unsigned half72;
+        float midpoint[12];
+        if (half72) {
+            /* Approximate half a tick from adjacent baked transforms.
+             * The foreground occluder translates without rotation here. */
+            const float *next=r->tracks+12*(((current+1)%r->frames)*r->groups+i);
+            for (unsigned k=0;k<12;k++) midpoint[k]=.5f*(now[k]+next[k]);
+            old=now=midpoint;
+        }
+#endif
         memcpy(data+4+24*i,now,48);
         memcpy(data+16+24*i,old,48);
         memcpy(&instances[i].transform,now,48);

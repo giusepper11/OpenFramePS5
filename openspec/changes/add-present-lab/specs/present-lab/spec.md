@@ -480,3 +480,8 @@ The optional GPL C99 SDK SHALL expose a versioned public header and a separately
 #### Scenario: Independent clients
 - **WHEN** Hangar RT and Sponza use the public API in a sustained run
 - **THEN** they check resource accounting, reset history between windows and report sampled output signatures, confirmed flips and release status
+
+#### Scenario: Hangar motion control
+- **WHEN** the separate comparison run replays the camera without interpolation
+- **THEN** the integer-tick samples must match the original real frames
+- **AND** half-step samples report differences against a reference advancing both the camera and baked scene transforms

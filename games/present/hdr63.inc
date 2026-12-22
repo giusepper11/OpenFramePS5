@@ -28,6 +28,10 @@ static int capture65(const display *d)
 }
 #endif
 
+#ifdef LAB_COMPARE72
+#include "compare72.inc"
+#endif
+
 // Two alternating scanout slots. A confirmed flip retires the other slot.
 static int present63(display *d)
 {
@@ -109,6 +113,9 @@ static int present63(display *d)
                 distinct+=(stats[1]&6)==6;
             }
 #ifdef LAB_ASYNC69
+#ifdef LAB_COMPARE72
+            sample72(d,mid,samples72[i][mid]);
+#endif
             if (!mid && (rc=launch69(i+1))) break;
 #endif
             uint64_t now;
@@ -152,6 +159,9 @@ static int present63(display *d)
     LOG("window=%u elapsed_ms=%llu bytes=%llu toggle=1 bypass=1\n",windows,
         (unsigned long long)((sceKernelGetProcessTime()-soak_start)/1000),(unsigned long long)current[3]);
     } while (sceKernelGetProcessTime()-soak_start<UINT64_C(1000000)*LAB_SOAK72);
+#ifdef LAB_COMPARE72
+    return replay72(d);
+#endif
 #endif
     return 1;
 #else

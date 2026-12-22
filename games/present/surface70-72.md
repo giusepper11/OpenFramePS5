@@ -65,3 +65,56 @@ The summary samples 192 positions per output and logs signatures at the
 first and last pair. Matching signatures do not establish full-frame
 identity. Allocation checks cover SDK and tracked application resources,
 not driver internals or process-wide memory growth.
+
+## Sustained PS5 results
+
+One complete run per scene with tiled inputs. A separate interrupted run
+and all diagnostic runs are excluded. The standalone build and both clients
+produced byte-identical static libraries. Each capture had one seed per
+window, no timestamp fallback and confirmed runtime and display release.
+
+| Scene | Seconds | Windows | Pairs | Output fps | Mid mean / max ms | Intervals above 25.025 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hangar RT | 1803.598 | 297 | 35640 | 39.794 | 7.612 / 16.189 | 35640 / 70983 |
+| Sponza | 1801.256 | 448 | 53760 | 59.940 | 7.532 / 15.798 | 0 / 107072 |
+
+All logged first and last signatures matched the corresponding linear Lab 69
+run. Hangar still alternated long and short intervals. Sponza completed all
+53760 producer fences by the real-flip check. Every window reported 170 MiB
+of non-display allocations, including two 64 MiB shared render targets,
+38 MiB of runtime storage and 4 MiB of presenter storage. With another 64 MiB
+for display and the renderer's live allocations, tracked totals were
+750.98 MiB for Hangar and 579.43 MiB for Sponza. No incremental savings over
+Lab 69 were measured. The 42 MiB runtime plus presenter figure assumes the
+caller already has both compatible images.
+
+VideoOut reported resolution 2 and dynamic range 2 even during the synthetic
+SDR flip. Buffer registration switched successfully. A physical HDMI mode
+change was not established. Both applications completed and returned to idle.
+The shell reported exit spawn warning 0x80aa001a after the matching process
+exit, as in Lab 69.
+
+## Hangar motion diagnostic
+
+Set OF_COMPARE72=1 and OF_SOAK72=0 for a separate Hangar run. This adds
+readback overhead and sample storage. Exclude its timings from performance
+comparisons. It saves a 240×135 grid of ten-bit PQ green codes per output
+before scanout. The client then renders twice without generating any frames.
+The first pass replays the integer camera and animation ticks. The second
+uses a half-step camera and averages adjacent baked transform matrices.
+This approximates animated poses, especially where rotations change.
+The diagnostic counts absolute code differences above 64 in the ceiling
+and rear doorway regions. The threshold is a diagnostic choice, not a
+perceptual quality criterion.
+
+In the PS5 comparison, 0 of 3888000 integer-tick samples changed between
+the real outputs with generation enabled and the real-only replay. At the
+end of the camera path an animated object passes in front of the ceiling.
+The real-only pass changed 445 of 1219 ceiling samples above threshold
+between ticks 118 and 119. At half ticks 118.5 and 119.5 the interpolated
+frame differed from the motion-adjusted reference at 348 and 291 ceiling
+samples respectively, versus 14 and 12 of 1320 doorway samples. A preliminary
+test that held object animation at the older tick overstated the final
+ceiling discrepancy. These discrepancies occur before video compression.
+The scene motion and the reset to the initial camera are visible independently
+of interpolation. Rapid occlusion remains a midpoint quality limitation.

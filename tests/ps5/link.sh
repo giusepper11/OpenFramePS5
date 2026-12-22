@@ -22,6 +22,9 @@ case ${OF_CAPTURE65:-0} in
     1) [[ ${OF_NATIVE_LAB:-56} == 64 || ${OF_SURFACE63:-0} == 1 ]] || exit 2 ;;
     *) exit 2 ;;
 esac
+if [[ -n ${OF_COMPARE72:-} ]]; then
+    [[ $OF_COMPARE72 == 1 && ${OF_SDK72:-0} == 1 && ${OF_SOAK72:-0} == 0 && $2 == --lab-hangar ]] || exit 2
+fi
 if [[ -n ${OF_SDK72:-} || -n ${OF_TILED71:-} || -n ${OF_SOAK72:-} ]]; then
     [[ ${OF_SDK72:-0} == 1 && ${OF_ASYNC69:-0} == 1 &&
        ${OF_SOAK72:-0} =~ ^[0-9]{1,4}$ && ${OF_TILED71:-1} == 1 ]] || exit 2
@@ -236,6 +239,7 @@ if [[ $standalone == 1 ]]; then
             sdk72="$src/../../sdk"
             agc_flags+=(-DLAB_SDK72 -DLAB_SOAK72="${OF_SOAK72:-0}" -I"$sdk72/include" -I"$game/native_graph")
             if [[ -n ${OF_TILED71:-} ]]; then agc_flags+=(-DLAB_TILED71); fi
+            if [[ -n ${OF_COMPARE72:-} ]]; then agc_flags+=(-DLAB_COMPARE72); fi
             backend+=("$sdk72/agc.c")
         fi
     fi

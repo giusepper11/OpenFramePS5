@@ -79,7 +79,12 @@ VkCommandBuffer viewer_frame(unsigned scene,unsigned id,VkBuffer destination,VkD
     /* Repeat the smooth eight-second camera orbit without a pose cut. */
     camera.elapsed=(id%240)/30.f;
 #else
+#ifdef LAB_COMPARE72
+    extern unsigned half72;
+    camera.elapsed=(id+half72*.5f)/30.f;
+#else
     camera.elapsed=id/30.f;
+#endif
 #endif
     sp_step(&camera,poses,neutral,0);
     float vp[16];
