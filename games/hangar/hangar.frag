@@ -2,6 +2,9 @@
 #extension GL_EXT_ray_query : require
 #extension GL_GOOGLE_include_directive : require
 #include "../../src/radv/masks.glsl"
+#ifdef LAB_SCENE68
+#include "../present/scene68.glsl"
+#endif
 layout(early_fragment_tests) in;
 layout(set=0,binding=0) uniform sampler2DArray maps[3];
 layout(push_constant) uniform Camera {
@@ -103,7 +106,11 @@ void main() {
         light+=reflected(origin,reflect(-v,normalize(mix(smoothN,n,.09))),rm.x)*weight;
         reactive=weight;
     }
+#ifdef LAB_SCENE68
+    color=vec4(scene68(light),1);
+#else
     color=vec4(light/(1+.7*light),1);
+#endif
     linearColor=color;
     background=vec4(color.rgb,0);
 }

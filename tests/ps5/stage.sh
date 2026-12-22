@@ -13,7 +13,7 @@ elif [[ $# == 6 && ( $5 == --sponza || $5 == --hangar || $5 == --lab-hangar || $
     if [[ $profile == lab-hangar ]]; then title=PPSA99321; fi
     if [[ $profile == lab-sponza ]]; then title=PPSA99322; fi
     if [[ ${OF_LAB17_HANGAR_SLOT:-0} == 1 ]]; then
-        [[ $profile == lab-sponza && ${OF_SURFACE17:-0} == 1 ]] || exit 2
+        [[ $profile == lab-sponza && ( ${OF_SURFACE17:-0} == 1 || ${OF_SCENE68:-0} == 1 ) ]] || exit 2
         title=PPSA99321
     fi
     scene=$(realpath "$6")
@@ -103,6 +103,7 @@ cp "$root/runtime/libc.prx" "$app/sce_module/"
 (cd "$app/sce_module" && sha256sum -c "$root/runtime/libc.prx.sha256")
 python3 - "$root/sce_sys/param-radv.json" "$app/sce_sys/param.json" "$title" <<'PY'
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -118,6 +119,15 @@ if title == "PPSA99320":
     content, name = "OPENFRAMEPRESENT", "OpenFrame Present Lab"
 if title == "PPSA99321":
     content, name = "OPENFRAMELABHANG", "Present Lab 4 - Hangar RT"
+    if os.environ.get("OF_SURFACE63") == "1":
+        name = "Present Lab 63 - Vulkan HDR"
+        data["attribute"] |= 0x20000000
+    if os.environ.get("OF_NATIVE_LAB") == "64":
+        lab = 72 if os.environ.get("OF_SDK72") else 69 if os.environ.get("OF_ASYNC69") else 68 if os.environ.get("OF_SCENE68") else 64
+        name = "Present Lab 72 - SDK" if lab == 72 else f"Present Lab {lab} - AGC HDR"
+        data["attribute"] |= 0x20000000
+    if os.environ.get("OF_SURFACE46") == "1":
+        data["attribute"] |= 0x20000000
 if title == "PPSA99322":
     content, name = "OPENFRAMELABSPON", "Present Lab 4 - Sponza"
 data.update(titleId=title, conceptId=title[4:], contentId=f"UP9000-{title}_00-{content}")

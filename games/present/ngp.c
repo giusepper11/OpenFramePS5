@@ -28,10 +28,19 @@ static const VkFormat formats[]={VK_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_R8_UNORM,
     VK_FORMAT_R16G16B16A16_SFLOAT,VK_FORMAT_R16G16_SFLOAT,VK_FORMAT_R16_SFLOAT};
 static const VkDescriptorSetLayoutBinding input_slots[]={SLOT(0,STORAGE_BUFFER),SLOT(1,STORAGE_IMAGE)};
 static const VkDescriptorSetLayoutBinding output_slots[]={SLOT(0,STORAGE_IMAGE),SLOT(1,STORAGE_BUFFER)};
-static const VkFormat in_fmt[]={VK_FORMAT_UNDEFINED,VK_FORMAT_R8G8B8A8_UNORM};
-static const VkFormat out_fmt[]={VK_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_UNDEFINED};
+#ifdef LAB_HDR_EXPERIMENT
+#define GRAPH_COLOR VK_FORMAT_R16G16B16A16_SFLOAT
+#else
+#define GRAPH_COLOR VK_FORMAT_R8G8B8A8_UNORM
+#endif
+static const VkFormat in_fmt[]={VK_FORMAT_UNDEFINED,GRAPH_COLOR};
+static const VkFormat out_fmt[]={GRAPH_COLOR,VK_FORMAT_UNDEFINED};
 /* Bind the exact validated view range for the shader's array length. */
+#ifdef LAB_HDR63
+static const uint32_t in_min[]={3840*2160*4,0},out_min[]={0,30*17*65536};
+#else
 static const uint32_t in_min[]={0,0},out_min[]={0,LAB_WORDS*4};
+#endif
 static const struct shader input={"input",lab_ngp_input,sizeof lab_ngp_input,input_slots,2,{16,16,1},in_fmt,in_min};
 static const struct shader tiled={"tiled",lab_ngp_tiled,sizeof lab_ngp_tiled,output_slots,2,{8,8,1},out_fmt,out_min};
 #ifdef LAB_HOST
@@ -73,7 +82,7 @@ int ngp_multiplier(unsigned factor)
 #endif
 
 #ifdef LAB_FLOW14
-#ifdef LAB_INTEGRATED16
+#if defined(LAB_INTEGRATED16) || defined(LAB_HDR63)
 static unsigned flow=33;
 #else
 static unsigned flow=50;
@@ -213,7 +222,7 @@ int ngp_open(struct radv_context *c,PFN_vkGetDeviceProcAddr get)
     VK(radv_compile(c,&tiled,&g.tiled));
 #ifdef LAB_HOST
     VK(radv_allocate(c,&g.result,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,
-                     (VkExtent3D){0},LAB_WORDS*4));
+                     (VkExtent3D){0},out_min[1]));
     void *mapped;
     VK(map(c->device,g.result.memory,0,VK_WHOLE_SIZE,0,&mapped));
     g.mapped=mapped;
@@ -287,6 +296,9 @@ int ngp_complete(void)
 
 #ifdef LAB_HOST
 
+#ifdef LAB_HDR63
+uint64_t ngp_readback63(void) { return g.result.allocation_bytes; }
+#endif
 const uint32_t *ngp_pixels(void)
 {
     VkMappedMemoryRange range={.sType=VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
@@ -341,10 +353,18 @@ int ngp_record(VkCommandBuffer cmd,const struct final_surface *a,
     radv_dependency(g.barrier,cmd);
 #endif
     execute(cmd,1);
+#ifdef LAB_HDR63
+    run(cmd,&g.tiled,g.tiled.set,480,270);
+#else
     run(cmd,&g.tiled,g.tiled.set,240,135);
+#endif
 #ifdef LAB_HOST
     /* Independent linear reference for the full host comparison. */
+#ifdef LAB_HDR63
+    run(cmd,&g.output,g.output.set,480,270);
+#else
     run(cmd,&g.output,g.output.set,240,135);
+#endif
 #endif
     g.pending_last=b->sequence;
     g.pending_width=b->width;

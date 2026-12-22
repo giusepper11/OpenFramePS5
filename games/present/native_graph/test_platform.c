@@ -75,6 +75,7 @@ int sceVideoOutUnregisterBuffers(int32_t h,int32_t set)
 { (void)h; (void)set; registered=0; return 0; }
 __attribute__((destructor)) static void verify(void)
 {
+    if (failure("format") && !allocated && !mapped && !submissions && !flips && !registered) return;
     int expected=failure("late") ? submissions==91 && flips==182 && freed==4 && !registered :
                  failure("gpu-timeout") ? submissions==1 && flips==0 && freed==0 && !registered :
                  failure("submit") ? submissions==2 && flips==0 && freed==0 && !registered :

@@ -47,6 +47,7 @@ if [[ ${2:-} == --bench2[678] ]]; then
 fi
 extra=()
 variant=()
+source "$here/../native_graph/options.sh"
 pages=surface6-pages
 renderer=hangar
 scene_flags=(-DSP_HANGAR)
@@ -102,7 +103,19 @@ ln -s "$root/games/sponza" games/sponza
 ln -s "$root/games/display_pattern.h" games/display_pattern.h
 game=$out/games/present
 cp "$here/test_import.c" "$game/"
+graph="$game/ngp.c"
+if [[ ${OF_AGC14:-0} == 1 ]]; then
+    [[ ${2:-} == --bench14 && -z ${OF_HDR_PACKS:-} ]] || exit 2
+    [[ $(git -C "${FGNG_SOURCE:?}" rev-parse HEAD) == 818e3108fc49ed38324f4fdb3623a7db08ff30a0 ]] || exit 2
+    graph="$game/native_graph/hybrid.c"
+    variant+=("${agc_flags[@]}")
+    variant+=(-DLAB_AGC14 -I"$FGNG_SOURCE/gpu" -I"${PS5_PLATFORM_INCLUDE:?}")
+    extra+=("$game/native_graph"/{recorder,hybrid_mock}.c "$FGNG_SOURCE/gpu"/{ng_graph,ng_gpu_words}.c)
+fi
 bash "$game/shader.sh" "$out" --viewer
+if [[ ${OF_AGC14:-0} == 1 ]]; then
+    python3 -B "$game/native_graph/embed.py" "$OF_NGP_KIT" "$out"
+fi
 bash "$root/games/$renderer/shaders.sh" "$out"
 if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} == --bench1[0-9] || ${2:-} == --bench2[0359] ]]; then
     mkdir source
@@ -117,12 +130,16 @@ if [[ ${2:-} == --dual7 || ${2:-} == --hangar8 || ${2:-} == --bench9 || ${2:-} =
     "${CC:-cc}" -std=c99 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -DLAB_HOST \
         -DLAB_SHARED5 "${variant[@]}" -DLAB_VIEWER "${scene_flags[@]}" -DOF_ENABLE_RADV -DSP_IMPORT_TEST \
         -DLAB_BRIDGE -DLAB_NGP -I"$root/src/radv" -I"$root/include" -I"$out" -I"$out/source" \
-        -I"${VULKAN_INCLUDE:-/usr/include}" "$game"/{lab,gpu,viewer,ngp,test_import,lab7/dual}.c \
+        -I"${VULKAN_INCLUDE:-/usr/include}" "$game"/{lab,gpu,viewer,test_import,lab7/dual}.c "$graph" \
         "$root"/games/sponza/{camera,render,scene}.c "$root/src/radv/pass.c" \
         -pthread -l:libvulkan.so.1 -lm "${extra[@]}" -o receive
     timeout 900 ./receive "$route" 1 >frames
     sha256sum frames
-    echo "PASS dual Vulkan route=$route import=1"
+    if [[ ${OF_AGC14:-0} == 1 ]]; then
+        echo "PASS Vulkan Hangar with simulated AGC submissions and synthetic midpoints"
+    else
+        echo "PASS dual Vulkan route=$route import=1"
+    fi
     exit 0
 fi
 common=(-std=c99 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -DLAB_HOST

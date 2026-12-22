@@ -1,14 +1,56 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "tile.glsl"
+#ifdef LAB_COMPACT65
+#include "pq63.glsl"
+#endif
 layout(local_size_x=1) in;
+#ifdef LAB_TILED71
+layout(binding=0) uniform sampler2D olderImage;
+layout(binding=1) uniform sampler2D newerImage;
+#else
 layout(std430,binding=0) readonly buffer Older { uint a[]; };
 layout(std430,binding=1) readonly buffer Newer { uint b[]; };
+#endif
 layout(std430,binding=2) readonly buffer Scanout { uint pixels[]; };
 layout(std430,binding=3) writeonly buffer Summary { uint signature; uint differences; uint bad; };
 void main()
 {
     uint value=2166136261u, flags=0, alpha=0;
+#ifdef LAB_HDR63
+    for (uint y=90;y<2160;y+=180) for (uint x=120;x<3840;x+=240) {
+        uint i=y*3840+x, p=pixels[tile(x,y)];
+#ifdef LAB_TILED71
+        uint u=encodePQ(texelFetch(olderImage,ivec2(x,y),0).rgb);
+        uint v=encodePQ(texelFetch(newerImage,ivec2(x,y),0).rgb);
+#elif defined(LAB_COMPACT65)
+        uint u=encodePQ(vec3(unpackHalf2x16(a[2*i]),unpackHalf2x16(a[2*i+1]).x));
+        uint v=encodePQ(vec3(unpackHalf2x16(b[2*i]),unpackHalf2x16(b[2*i+1]).x));
+#else
+        uint u=a[i], v=b[i];
+#endif
+        value=(value^p)*16777619u;
+        if (p!=u) flags|=2;
+        if (p!=v) flags|=4;
+        alpha|=p^0xc0000000u;
+#ifdef LAB_SCENE68
+        uint peak=max(p&1023u,max((p>>10)&1023u,(p>>20)&1023u));
+        flags=(flags&7u)|(max(peak,flags>>8)<<8);
+#else
+        if (y==90u) {
+            const int levels[8]=int[](0,307,520,594,769,594,594,594);
+            int band=int(x/480u);
+            for (int lane=0;lane<3;lane++) {
+                int target=band<5 || band==7-lane?levels[band]:0;
+                if (abs(int((p>>(10*lane))&1023u)-target)>2) alpha|=0xc0000000u;
+            }
+        }
+#endif
+    }
+    signature=value;
+    differences=flags;
+    bad=alpha>>30;
+#else
     for (uint y=90;y<1080;y+=180) for (uint x=120;x<1920;x+=240) {
         uint i=y*1920+x, p=pixels[tile(x,y)], u=a[i], v=b[i];
         uint avg=(u&v)+(((u^v)&0xfefefefeu)>>1);
@@ -21,4 +63,5 @@ void main()
     signature=value;
     differences=flags;
     bad=alpha>>24;
+#endif
 }

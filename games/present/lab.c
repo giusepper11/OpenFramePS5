@@ -1,7 +1,7 @@
 #include "lab.h"
 #ifdef LAB_VIEWER
 #include "gpu.h"
-#ifdef LAB_NGP
+#if defined(LAB_NGP) && !defined(LAB_NATIVE56)
 #include "ngp.h"
 #endif
 #endif
@@ -173,8 +173,35 @@ void lab_overlay(uint32_t *dst,const lab_session *s)
 #elif defined(LAB_INTEGRATED16)
     snprintf(line,sizeof line,"LAB 16   FLOW 33   PHASE %u   %s",
              (s->first_tag-1)/(LAB_SAMPLES+1),s->enabled?mode:"DIRECT");
+#elif defined(LAB_NATIVE56) && defined(LAB_QUALITY15)
+    snprintf(line,sizeof line,"LAB 55   AGC   %s",mode);
+#elif defined(LAB_GUARD61)
+    snprintf(line,sizeof line,"LAB 61   AGC   %s",mode);
+#elif defined(LAB_LONG59)
+    snprintf(line,sizeof line,"LAB 59   AGC   %s",mode);
+#elif defined(LAB_OVERLAP58)
+    snprintf(line,sizeof line,"LAB 58   AGC   %s",mode);
+#elif defined(LAB_BATCH57)
+    snprintf(line,sizeof line,"LAB 57   AGC   %s",mode);
+#elif defined(LAB_NATIVE56)
+    snprintf(line,sizeof line,"LAB 56   AGC   %s",mode);
+#elif defined(LAB_SOLO54)
+    snprintf(line,sizeof line,"LAB 54   AUTO   %s",mode);
+#elif defined(LAB_RECOVER54)
+    snprintf(line,sizeof line,"LAB %u   AUTO   %s",53+(s->first_tag-1)/(LAB_SAMPLES+1),mode);
+#elif defined(LAB_CONT52)
+    snprintf(line,sizeof line,"LAB %u   AUTO   %s",52+(s->first_tag-1)/(LAB_SAMPLES+1),mode);
+#elif defined(LAB_AUTO51)
+    snprintf(line,sizeof line,"LAB 51   AUTO   WINDOW %u   %s",
+             (s->first_tag-1)/(LAB_SAMPLES+1),mode);
+#elif defined(LAB_GRAPH50)
+    snprintf(line,sizeof line,"LAB 50   FLOW 33   PHASE %u   %s",
+             (s->first_tag-1)/(LAB_SAMPLES+1),mode);
 #elif defined(LAB_QUALITY15)
     snprintf(line,sizeof line,"LAB 15   HANGAR RT   PHASE %u   %s",
+             (s->first_tag-1)/(LAB_SAMPLES+1),mode);
+#elif defined(LAB_LOAD49)
+    snprintf(line,sizeof line,"LAB 49   HANGAR RT   PHASE %u   %s",
              (s->first_tag-1)/(LAB_SAMPLES+1),mode);
 #elif defined(LAB_FLOW14)
     snprintf(line,sizeof line,"LAB 14   HANGAR RT   PHASE %u   %s",

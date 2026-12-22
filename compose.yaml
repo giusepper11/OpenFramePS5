@@ -15,6 +15,7 @@ services:
       - ./games:/work/games:ro
       - ./openspec:/work/openspec:ro
       - ./src:/work/src:ro
+      - ./sdk:/work/sdk:ro
       - ./tests:/work/tests:ro
       - linux-build:/work/build
 

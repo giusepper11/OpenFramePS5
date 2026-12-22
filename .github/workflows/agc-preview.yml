@@ -1,0 +1,37 @@
+name: AGC SDK preview
+on:
+  push:
+    tags: ['v0.2.0']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'giusepper11/OpenFramePS5'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the SDK contract and package selected sources
+        run: |
+          set -euo pipefail
+          cmake -S . -B build/contract -DBUILD_TESTING=ON
+          cmake --build build/contract --target openframe_agc_contract
+          ctest --test-dir build/contract -R '^agc_contract$' --no-tests=error --output-on-failure
+          bash sdk/package.sh "$GITHUB_REF_NAME" build/release
+          unzip -q build/release/*.zip -d build/unpacked
+          cd build/unpacked/OpenFrame-AGC-PS5-*-source
+          cc -std=c99 -Wall -Wextra -Werror -DLAB_SDK72 -Isdk/include -Igames/present/native_graph \
+            sdk/agc.c sdk/example.c sdk/test_agc.c -o contract
+          ./contract
+      - name: Publish the tagged source preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
+            --title "OpenFrame $GITHUB_REF_NAME - Experimental Preview" \
+            --notes-file sdk/RELEASE.md build/release/*.zip build/release/SHA256SUMS.txt

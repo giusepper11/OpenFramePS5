@@ -2,6 +2,113 @@
 # Build the local diagnostic ELF. Keep all upstream tools and libraries external.
 set -euo pipefail
 profile=probe
+case ${OF_RUNTIME67:-0} in
+    0) ;;
+    1) [[ ${OF_NATIVE_LAB:-56} == 64 && ${OF_COMPACT65:-0} == 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case ${OF_COMPACT65:-0} in
+    0) ;;
+    1) [[ ${OF_NATIVE_LAB:-56} == 64 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case ${OF_STRESS65:-0} in
+    0) ;;
+    1) [[ ${OF_NATIVE_LAB:-56} == 64 && ${OF_CAPTURE65:-0} == 0 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case ${OF_CAPTURE65:-0} in
+    0) ;;
+    1) [[ ${OF_NATIVE_LAB:-56} == 64 || ${OF_SURFACE63:-0} == 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+if [[ -n ${OF_SDK72:-} || -n ${OF_TILED71:-} || -n ${OF_SOAK72:-} ]]; then
+    [[ ${OF_SDK72:-0} == 1 && ${OF_ASYNC69:-0} == 1 &&
+       ${OF_SOAK72:-0} =~ ^[0-9]{1,4}$ && ${OF_TILED71:-1} == 1 ]] || exit 2
+fi
+if [[ -n ${OF_ASYNC69:-} ]]; then
+    [[ $OF_ASYNC69 == 1 && ${OF_SCENE68:-0} == 1 ]] || exit 2
+fi
+if [[ -n ${OF_SCENE68:-} ]]; then
+    [[ $OF_SCENE68 == 1 && ${OF_RUNTIME67:-0} == 1 && ${OF_CAPTURE65:-0} == 0 &&
+       ${OF_STRESS65:-0} == 0 && ( $2 == --lab-hangar ||
+       ( $2 == --lab-sponza && ${OF_LAB17_HANGAR_SLOT:-0} == 1 ) ) ]] || exit 2
+fi
+standalone=0
+case ${OF_NATIVE_LAB:-56} in 60|64) standalone=1 ;; esac
+case ${OF_NATIVE_LAB:-56} in
+    56) ;;
+    64)
+        [[ ( ${2:-} == --lab-hangar || -n ${OF_SCENE68:-} ) && -n ${OF_HDR_PACKS:-} && -n ${OF_NGP_KIT:-} &&
+           -z ${OF_AUTO51:-} && ${OF_NATIVE56:-0} == 0 && ${OF_AGC14:-0} == 0 ]] || exit 2
+        for key in ${!OF_SURFACE@}; do [[ ${!key} == 0 ]] || exit 2; done
+        [[ $(git -C "${FGNG_SOURCE:?}" rev-parse HEAD) == 818e3108fc49ed38324f4fdb3623a7db08ff30a0 ]] || exit 2
+        git -C "$FGNG_SOURCE" diff --ignore-cr-at-eol --quiet HEAD -- gpu
+        ;;
+    54) [[ ${OF_NATIVE56:-0} == 0 && ${OF_RECOVER54:-0} == 1 &&
+            ${OF_AUTO51_TEST:-normal} == soak ]] || exit 2 ;;
+    57|58|59|init59|61)
+        [[ ${OF_NATIVE56:-0} == 1 && ${OF_RECOVER54:-0} == 1 ]] || exit 2 ;;
+    60) [[ ${OF_NATIVE56:-0} == 1 && ${OF_RECOVER54:-0} == 1 &&
+           -n ${OF_AUTO51:-} && ${OF_AUTO51_TEST:-normal} == normal ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case ${OF_NATIVE56:-0} in
+    0) ;;
+    1) [[ ${OF_RECOVER54:-0} == 1 || ( ${OF_SURFACE15:-0} == 1 && ${OF_GRAPH50:-0} == 1 ) ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case ${OF_RECOVER54:-0} in
+    0) ;;
+    1) [[ ${OF_CONT52:-0} == 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case ${OF_CONT52:-0} in
+    0) ;;
+    1) [[ -n ${OF_AUTO51:-} ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+if [[ -n ${OF_AUTO51:-} ]]; then
+    [[ -d $OF_AUTO51 && ${2:-} == --lab-hangar && ${OF_AGC_TILED:-0} == 0 ]] || exit 2
+    export OF_AGC14=1 OF_AGC_V3=1 OF_AGC_BARRIERS=1 OF_SURFACE14=1 OF_GRAPH50=1 OF_LOAD49=1
+    case ${OF_AUTO51_TEST:-normal} in
+        normal|ramp|burst) ;;
+        soak) case ${OF_NATIVE_LAB:-56} in 54|57|58|59|61) ;; *) exit 2 ;; esac ;;
+        *) exit 2 ;;
+    esac
+elif [[ -n ${OF_AUTO51_TEST:-} ]]; then
+    exit 2
+fi
+source "$(dirname "$0")/../../games/present/native_graph/options.sh"
+case ${OF_GRAPH50:-0} in
+    0) ;;
+    1) [[ ${OF_AGC14:-0} == 1 && ${OF_AGC_V3:-0} == 1 && ${OF_AGC_BARRIERS:-0} == 1 &&
+          ${OF_AGC_TILED:-0} == 0 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case ${OF_LOAD49:-0} in
+    0) ;;
+    1)
+        if [[ ${2:-} != --lab-hangar || ${OF_SURFACE14:-0} != 1 || ${OF_SURFACE15:-0} != 0 ||
+              ${OF_AGC14:-0} != 1 || ${OF_AGC_V3:-0} != 1 || ${OF_AGC_BARRIERS:-0} != 1 ||
+              ${OF_AGC_TILED:-0} != 0 ]]; then
+            echo "Use Lab 14 Hangar with scheduled linear AGC V3 for OF_LOAD49=1" >&2
+            exit 2
+        fi
+        ;;
+    *) echo "Expected 0 or 1 for OF_LOAD49" >&2; exit 2 ;;
+esac
+if [[ ${OF_AGC14:-0} == 1 ]]; then
+    [[ ${2:-} == --lab-hangar && -n ${OF_NGP_KIT:-} && -z ${OF_HDR_PACKS:-} ]] || exit 2
+    if [[ ${OF_SURFACE15:-0} == 1 ]]; then
+        [[ ${OF_AGC_V3:-0} == 1 && ${OF_AGC_BARRIERS:-0} == 1 && ${OF_AGC_TILED:-0} == 0 ]] || exit 2
+    else
+        [[ ${OF_SURFACE14:-0} == 1 ]] || exit 2
+    fi
+    for key in ${!OF_SURFACE@}; do [[ $key == OF_SURFACE14 || $key == OF_SURFACE15 || ${!key} == 0 ]] || exit 2; done
+    [[ $(git -C "${FGNG_SOURCE:?set FGNG_SOURCE}" rev-parse HEAD) == 818e3108fc49ed38324f4fdb3623a7db08ff30a0 ]] || exit 2
+    git -C "$FGNG_SOURCE" diff --ignore-cr-at-eol --quiet HEAD -- gpu
+fi
 if [[ $# == 3 && ( $2 == --present || $2 == --lab-hangar || $2 == --lab-sponza ) ]]; then
     profile=${2#--}
 elif [[ $# == 5 && ( $2 == --sponza || $2 == --hangar ) ]]; then
@@ -30,10 +137,12 @@ if [[ $(git -C "$root" rev-parse HEAD) != "$vk_revision" ]] ||
     exit 1
 fi
 require_line "$sdk_revision" "$sdk/.ps5-sdk-revision"
-require_line "revision: $mesa_revision" "$driver/PROVENANCE.txt"
-require_line "sdk: $sdk_revision" "$driver/PROVENANCE.txt"
-require_line "assertions: off" "$driver/PROVENANCE.txt"
-require_line "archive sha256: $(sha256sum "$archive" | cut -d' ' -f1)" "$driver/PROVENANCE.txt"
+if [[ $standalone == 0 || -n ${OF_SCENE68:-} ]]; then
+    require_line "revision: $mesa_revision" "$driver/PROVENANCE.txt"
+    require_line "sdk: $sdk_revision" "$driver/PROVENANCE.txt"
+    require_line "assertions: off" "$driver/PROVENANCE.txt"
+    require_line "archive sha256: $(sha256sum "$archive" | cut -d' ' -f1)" "$driver/PROVENANCE.txt"
+fi
 
 mkdir -p "$out"
 if [[ -n $(find "$out" -mindepth 1 -print -quit) ]]; then
@@ -101,7 +210,74 @@ PY
     objects+=("$install/lib/libopenframe-radv.a")
 }
 
-if [[ $profile == present || $profile == lab-* ]]; then
+if [[ $standalone == 1 ]]; then
+    game="$src/../../games/present"
+    entry=("$game"/native_graph/{standalone60,init59}.c)
+    if [[ $OF_NATIVE_LAB == 64 ]]; then
+        entry=("$game/app.c")
+        agc_flags=(-DLAB_HDR63 -DLAB_HDR64 -DLAB_VIDEO46 -DLAB_AGC_V2 -DLAB_AGC_V3 -DLAB_AGC_BARRIERS)
+        if [[ ${OF_COMPACT65:-0} == 1 ]]; then agc_flags+=(-DLAB_COMPACT65); fi
+        if [[ ${OF_STRESS65:-0} == 1 ]]; then agc_flags+=(-DLAB_STRESS65); fi
+        if [[ ${OF_CAPTURE65:-0} == 1 ]]; then agc_flags+=(-DLAB_CAPTURE65); fi
+    fi
+    FGNG_SHADER_KIT="$OF_NGP_KIT" bash "$game/native_graph/convert55.sh" "$out"
+    python3 -B "$game/native_graph/embed.py" "$OF_NGP_KIT" "$out"
+    backend=("$game/native_graph/presenter56.c")
+    if [[ ${OF_RUNTIME67:-0} == 1 ]]; then
+        agc_flags+=(-DLAB_RUNTIME67)
+        if [[ -n ${OF_SCENE68:-} ]]; then
+            if [[ -n ${OF_ASYNC69:-} ]]; then agc_flags+=(-DLAB_ASYNC69); fi
+            agc_flags+=(-DLAB_SCENE68 -DSP_PS5 -DOF_ENABLE_RADV -I"$src/../../include"
+                        -I"$driver/include" -I"$src/../../src/radv")
+            if [[ $profile == lab-hangar ]]; then agc_flags+=(-DSP_HANGAR); fi
+        fi
+        backend=("$game"/native_graph/{presenter67,runtime66}.c)
+        if [[ -n ${OF_SDK72:-} ]]; then
+            sdk72="$src/../../sdk"
+            agc_flags+=(-DLAB_SDK72 -DLAB_SOAK72="${OF_SOAK72:-0}" -I"$sdk72/include" -I"$game/native_graph")
+            if [[ -n ${OF_TILED71:-} ]]; then agc_flags+=(-DLAB_TILED71); fi
+            backend+=("$sdk72/agc.c")
+        fi
+    fi
+    for source_file in "${entry[@]}" "${backend[@]}" "$game/native_graph/recorder.c" \
+                       "$FGNG_SOURCE"/gpu/{ng_graph,ng_gpu_words}.c; do
+        unit=${source_file##*/}
+        target_cc -std=c99 -Wall -Wextra -Werror -DLAB_BRIDGE -DLAB_IMPORT6 -DLAB_NGP \
+            -DLAB_BATCH57 -DLAB_OVERLAP58 "${agc_flags[@]}" -I"$FGNG_SOURCE/gpu" \
+            -I"$out" -c "$source_file" -o "$out/${unit%.c}.o"
+        objects+=("$out/${unit%.c}.o")
+    done
+    if [[ ${OF_RUNTIME67:-0} == 1 ]]; then
+        llvm-ar rcsD "$out/libopenframe-agc66.a" "$out"/{runtime66,recorder,ng_graph,ng_gpu_words}.o
+        if [[ -n ${OF_SDK72:-} ]]; then
+            llvm-ar rcsD "$out/libopenframe-agc66.a" "$out/agc.o"
+            mkdir -p "$out/sdk/include/openframe" "$out/sdk/lib"
+            cp "$out/libopenframe-agc66.a" "$out/sdk/lib/libopenframe_agc.a"
+            cp "$sdk72/include/openframe/agc.h" "$out/sdk/include/openframe/"
+            cp "$game/native_graph/COPYING" "$out/sdk/"
+        fi
+        cp "$game/native_graph/runtime66.h" "$out/"
+        objects=("$out/app.o" "$out/presenter67.o" "$out/libopenframe-agc66.a")
+        if [[ -n ${OF_SDK72:-} ]]; then objects[2]="$out/sdk/lib/libopenframe_agc.a"; fi
+        if [[ -n ${OF_SCENE68:-} ]]; then
+            standalone=0
+            llvm-nm -u "$out/libopenframe-agc66.a" > "$out/runtime.imports"
+            if grep -Ei ' U (vk|radv_|aco_)' "$out/runtime.imports"; then exit 1; fi
+            scene_dir="$game/../${profile#lab-}"
+            for stage in vert frag; do
+                "${GLSLANG_VALIDATOR:-glslangValidator}" -V --target-env vulkan1.2 -DLAB_SCENE68 \
+                    --vn "sp_$stage" -o "$out/sp_$stage.h" "$scene_dir/${profile#lab-}.$stage"
+            done
+            for unit in viewer camera scene render; do
+                source_file="$game/../sponza/$unit.c"
+                if [[ $unit == viewer ]]; then source_file="$game/viewer.c"; fi
+                target_cc -std=c99 -Wall -Wextra -Werror -fno-math-errno -DLAB_VIEWER \
+                    "${agc_flags[@]}" -I"$out" -c "$source_file" -o "$out/$unit.o"
+                objects+=("$out/$unit.o")
+            done
+        fi
+    fi
+elif [[ $profile == present || $profile == lab-* ]]; then
     game="$src/../../games/present"
     if [[ ${OF_SURFACE17:-0} == 1 ]]; then
         [[ ${OF_SURFACE16:-0} == 0 && ( $profile == lab-sponza || $profile == lab-hangar ) ]] || exit 2
@@ -115,6 +291,14 @@ if [[ $profile == present || $profile == lab-* ]]; then
         [[ ${OF_SURFACE14:-0} == 0 ]] || exit 2
         export OF_SURFACE14=1
     fi
+    if [[ ${OF_SURFACE63:-0} == 1 ]]; then
+        [[ $profile == lab-hangar && -n ${OF_NGP_KIT:-} && -n ${OF_HDR_PACKS:-} &&
+           ${OF_AGC14:-0} == 0 && ${OF_NATIVE56:-0} == 0 ]] || exit 2
+        for key in ${!OF_SURFACE@}; do
+            [[ $key == OF_SURFACE63 || ${!key} == 0 ]] || exit 2
+        done
+        export OF_SURFACE14=1
+    fi
     units=(app lab gpu producer pass)
     flags=()
     if [[ $profile == present ]]; then
@@ -125,11 +309,39 @@ if [[ $profile == present || $profile == lab-* ]]; then
         units+=(viewer camera scene render)
         flags=(-DSP_PS5 -DLAB_VIEWER -DOF_ENABLE_RADV -fno-math-errno -I"$src/../../include")
         if [[ $profile == lab-hangar ]]; then flags+=(-DSP_HANGAR); fi
+        if [[ ${OF_LOAD49:-0} == 1 ]]; then flags+=(-DLAB_LOAD49); fi
+        if [[ ${OF_GRAPH50:-0} == 1 ]]; then flags+=(-DLAB_GRAPH50); fi
+        if [[ ${OF_NATIVE56:-0} == 1 ]]; then
+            flags+=(-DLAB_NATIVE56)
+            case ${OF_NATIVE_LAB:-56} in
+                57) flags+=(-DLAB_BATCH57) ;;
+                61) flags+=(-DLAB_BATCH57 -DLAB_GUARD61) ;;
+                58|59) flags+=(-DLAB_BATCH57 -DLAB_OVERLAP58) ;;
+                init59) flags+=(-DLAB_BATCH57 -DLAB_OVERLAP58 -DLAB_INIT59); units+=(init59) ;;
+            esac
+            if [[ ${OF_NATIVE_LAB:-56} == 59 ]]; then flags+=(-DLAB_LONG59); fi
+            FGNG_SHADER_KIT="$OF_NGP_KIT" bash "$game/native_graph/convert55.sh" "$out"
+        fi
+        if [[ -n ${OF_AUTO51:-} ]]; then
+            flags+=(-DLAB_AUTO51)
+            if [[ ${OF_NATIVE_LAB:-56} == 54 ]]; then flags+=(-DLAB_SOLO54); fi
+            if [[ ${OF_CONT52:-0} == 1 ]]; then flags+=(-DLAB_CONT52); fi
+            if [[ ${OF_RECOVER54:-0} == 1 ]]; then flags+=(-DLAB_RECOVER54); fi
+            case ${OF_AUTO51_TEST:-normal} in
+                ramp) flags+=(-DLAB_RAMP51) ;;
+                burst) flags+=(-DLAB_BURST51) ;;
+                soak) flags+=(-DLAB_SOAK59) ;;
+            esac
+        fi
         if [[ -n ${OF_NGP_KIT:-} ]]; then units+=(ngp); flags+=(-DLAB_NGP); fi
     fi
     if [[ ${OF_SURFACE14:-0} == 1 ]]; then
         [[ ${OF_SURFACE10:-0} == 0 && ${OF_SURFACE11:-0} == 0 && ${OF_SURFACE12:-0} == 0 && ${OF_SURFACE13:-0} == 0 ]] || exit 2
         flags+=(-DLAB_FLOW14)
+        if [[ -n ${OF_HDR_PACKS:-} ]]; then
+            [[ $profile == lab-hangar && -n ${OF_NGP_KIT:-} ]] || exit 2
+            flags+=(-DLAB_HDR_EXPERIMENT)
+        fi
         if [[ ${OF_SURFACE17:-0} == 1 ]]; then flags+=(-DLAB_PORTABLE17); fi
         if [[ ${OF_SURFACE18:-0} == 1 ]]; then flags+=(-DLAB_API18); fi
         if [[ ${OF_SURFACE19:-0} == 1 ]]; then flags+=(-DLAB_GPU19); fi
@@ -153,7 +365,7 @@ if [[ $profile == present || $profile == lab-* ]]; then
             flags+=(-DLAB_INTEGRATED16 -DLAB_RECOVERY13 -DLAB_ADAPTIVE11 -DLAB_GUARD12)
         fi
         if [[ ${OF_SURFACE15:-0} == 1 ]]; then flags+=(-DLAB_QUALITY15); fi
-        OF_SURFACE10=1
+        if [[ ${OF_SURFACE63:-0} != 1 ]]; then OF_SURFACE10=1; fi
     fi
     if [[ ${OF_SURFACE13:-0} == 1 ]]; then
         [[ ${OF_SURFACE10:-0} == 0 && ${OF_SURFACE11:-0} == 0 && ${OF_SURFACE12:-0} == 0 ]] || exit 2
@@ -209,13 +421,50 @@ if [[ $profile == present || $profile == lab-* ]]; then
         units+=(bridge)
         flags+=(-DLAB_BRIDGE)
     fi
+    if [[ ${OF_SURFACE63:-0} == 1 ]]; then
+        units=(app gpu pass ngp)
+        flags+=(-DLAB_VIDEO46 -DLAB_HDR63)
+        if [[ ${OF_CAPTURE65:-0} == 1 ]]; then flags+=(-DLAB_CAPTURE65); fi
+    fi
+    if [[ ${OF_SURFACE46:-0} == 1 ]]; then
+        [[ $profile == lab-hangar && -z ${OF_NGP_KIT:-} && -z ${OF_HDR_PACKS:-} ]] || exit 2
+        for key in ${!OF_SURFACE@}; do
+            [[ $key == OF_SURFACE46 || ${!key} == 0 ]] || exit 2
+        done
+        units=(app)
+        flags+=(-DLAB_VIDEO46)
+    fi
+    if [[ ${OF_AGC14:-0} == 1 ]]; then
+        flags+=(-DLAB_AGC14 -I"$FGNG_SOURCE/gpu")
+        flags+=("${agc_flags[@]}")
+        units+=(recorder ng_graph ng_gpu_words)
+        python3 -B "$game/native_graph/embed.py" "$OF_NGP_KIT" "$out"
+    fi
     for unit in "${units[@]}"; do
         source_file="$game/$unit.c"
+        if [[ ${OF_AGC14:-0} == 1 ]]; then
+            case $unit in
+                ngp)
+                    if [[ ${OF_NATIVE56:-0} == 1 ]]; then continue; fi
+                    source_file="$game/native_graph/hybrid.c" ;;
+                gpu)
+                    if [[ ${OF_NATIVE56:-0} == 1 ]]; then source_file="$game/native_graph/presenter56.c"; fi ;;
+                recorder) source_file="$game/native_graph/recorder.c" ;;
+                init59) source_file="$game/native_graph/init59.c" ;;
+                ng_graph|ng_gpu_words) source_file="$FGNG_SOURCE/gpu/$unit.c" ;;
+            esac
+        fi
         if [[ $unit == pass ]]; then source_file="$src/../../src/radv/pass.c"; fi
         case $unit in camera|scene|render) source_file="$game/../sponza/$unit.c" ;; esac
         case $unit in game|live) source_file="$game/../drift-gate/$unit.c" ;; esac
         target_cc -std=c99 -Wall -Wextra -Werror "${flags[@]}" -I"$driver/include" -I"$src/../../src/radv" \
             -I"$out" -c "$source_file" -o "$out/$unit.o"
+        if [[ ( $unit == gpu || $unit == init59 ) && ${OF_NATIVE56:-0} == 1 ]]; then
+            report=presenter56.imports
+            if [[ $unit == init59 ]]; then report=init59.imports; fi
+            llvm-nm -u "$out/$unit.o" > "$out/$report"
+            if grep -Ei ' (vk|radv)' "$out/$report"; then exit 1; fi
+        fi
         objects+=("$out/$unit.o")
     done
 elif [[ $profile != probe ]]; then
@@ -351,6 +600,13 @@ for lib in libSceAgc libSceAgcDriver; do
     "$sdk/bin/prospero-lld" --shared -soname "$lib.prx" "$out/$lib.o" -o "$out/$lib.so"
 done
 
+if [[ $standalone == 1 ]]; then
+    "$sdk/bin/prospero-lld" -T "$root/tooling/psbc/ps5-pie-unwind.ld" -L "$native" \
+        --eh-frame-hdr --gc-sections --version-script "$native/app-symbols.map" \
+        --exclude-libs=ALL -e _start -o "$out/openframe.pie" "${objects[@]}" \
+        "$sdk/target/lib/libps5platform.a" --as-needed "$out/libSceAgc.so" \
+        "$out/libSceAgcDriver.so" "$sdk"/target/lib/*.so
+else
 source "$root/tools/radv-link.sh"
 radv_link_recipe "$root" "$sdk" "$archive"
 echo '{ local: __wrap_mkstemp; __wrap_readlink; };' > "$out/local.map"
@@ -371,6 +627,7 @@ llvm-nm -u "$out/openframe.pie" | awk '
 if [[ -s "$out/optional.rsp" ]]; then
     link_pie "@$out/optional.rsp"
 fi
+fi
 
 # Build the upstream host linker from the pinned sources and host zlib.
 zlib="$root/.deps/native/zlib/root/usr"
@@ -383,13 +640,36 @@ zlib="$root/.deps/native/zlib/root/usr"
 
 python3 "$src/verify_link.py" "$out/openframe.pie" "$out/eboot.elf" "$profile" > "$out/imports.txt"
 head -n 6 "$out/imports.txt"
-cp "$archive" "$out/"
+if [[ $standalone == 0 ]]; then cp "$archive" "$out/"; fi
 {
     echo "PS5_Vulkan: $vk_revision"
-    if [[ $profile == present ]]; then
+    if [[ ${OF_AGC14:-0} == 1 ]]; then
+        echo "Native AGC interpolation: FGNG 818e3108fc49ed38324f4fdb3623a7db08ff30a0 GPL-3.0-or-later, private only"
+        if [[ ${OF_AGC_V3:-0} == 1 ]]; then
+            echo "AGC v3: GPU timestamps tiled=${OF_AGC_TILED:-0} barriers=${OF_AGC_BARRIERS:-0}"
+        elif [[ ${OF_AGC_V2:-0} == 1 ]]; then echo "AGC v2: phase timings and scoped writeback"; fi
+    fi
+    if [[ ${OF_NATIVE_LAB:-56} == 64 ]]; then
+        if [[ -n ${OF_SCENE68:-} ]]; then echo "Present Lab ${OF_ASYNC69:+async69 }scene68 $profile RADV FP16 + AGC Flow33 private local use only"
+        else echo "Present Lab: v64 standalone AGC UHD PQ Flow33 compact65=${OF_COMPACT65:-0} private local use only"
+        fi
+    elif [[ ${OF_NATIVE_LAB:-56} == 60 ]]; then
+        echo "Present Lab: v60 synthetic standalone AGC"
+    elif [[ $profile == present ]]; then
         echo "Present Lab: v3 GPU sources and paced SDR compute"
     elif [[ $profile == lab-* ]]; then
-        if [[ ${OF_SURFACE41:-0} == 1 ]]; then
+        if [[ -n ${OF_AUTO51:-} ]]; then
+            echo "Present Lab: Flow 33 automatic ${OF_AUTO51_TEST:-normal} continuous52_53=${OF_CONT52:-0} recovery54=${OF_RECOVER54:-0} native56=${OF_NATIVE56:-0}"
+            if [[ ${OF_NATIVE56:-0} == 1 ]]; then echo "Native lab: ${OF_NATIVE_LAB:-56}"; fi
+        elif [[ ${OF_LOAD49:-0} == 1 ]]; then
+            echo "Present Lab: v49 Hangar Vulkan GPU load with scheduled linear AGC V3 $profile graph50=${OF_GRAPH50:-0}"
+        elif [[ ${OF_GRAPH50:-0} == 1 ]]; then
+            echo "Present Lab: v50 experimental graph heights 2160 1440 1080 Flow33 quality=${OF_SURFACE15:-0}"
+        elif [[ ${OF_SURFACE63:-0} == 1 ]]; then
+            echo "Present Lab: v63 Vulkan Flow33 PQ 3840x2160 private local use only $profile"
+        elif [[ ${OF_SURFACE46:-0} == 1 ]]; then
+            echo "Present Lab: v46 VideoOut PQ $profile"
+        elif [[ ${OF_SURFACE41:-0} == 1 ]]; then
             echo "Present Lab: v41 NGP1 live OGM X2 private local use only $profile"
         elif [[ ${OF_SURFACE40:-0} == 1 ]]; then
             echo "Present Lab: v40 NGP1 OGM X2 private local use only $profile"
@@ -435,19 +715,45 @@ cp "$archive" "$out/"
     elif [[ $profile != probe ]]; then
         echo "Viewer: $profile SP_PROFILE=${SP_PROFILE:-0} SP_FP16=${SP_FP16:-0} SP_BUDGET=${SP_BUDGET:-0} SP_COMPACT=${SP_COMPACT:-0} SP_HANGAR_VISUAL=${SP_HANGAR_VISUAL:-0} SP_COMPACT_STABLE=${SP_COMPACT_STABLE:-0} SP_COMPACT_DETAIL=${SP_COMPACT_DETAIL:-0} SP_COMPACT_GUARD=${SP_COMPACT_GUARD:-0} SP_COMPACT_REPEAT=${SP_COMPACT_REPEAT:-0} SP_COMPACT_PAIR=${SP_COMPACT_PAIR:-0} SP_EMBEDDED=${SP_EMBEDDED:-0}"
     fi
-    grep -v '^fork:' "$driver/PROVENANCE.txt"
+    if [[ $standalone == 1 ]]; then
+        echo "Standalone AGC: synthetic probe, no RADV archive linked"
+    else
+        grep -v '^fork:' "$driver/PROVENANCE.txt"
+    fi
     clang --version | head -n 1
     "$sdk/bin/prospero-lld" --version
 } > "$out/PROVENANCE.txt"
 cd "$out"
 extra=(inventory.h FidelityFX.txt)
-if [[ $profile == present ]]; then
+archives=(libvulkan_radeon.ps5.a)
+if [[ ${OF_NATIVE_LAB:-56} == 64 ]]; then
+    archives=()
+    extra=(agc_private.h convert55.h {scene63,in2160,out2160,real,summary}.{spv,ngs})
+    if [[ ${OF_COMPACT65:-0} == 1 ]]; then extra+=(flow65.ngp packed65.{spv,ngs}); fi
+    if [[ ${OF_RUNTIME67:-0} == 1 ]]; then extra+=(libopenframe-agc66.a runtime66.h); fi
+    if [[ -n ${OF_SCENE68:-} ]]; then archives=(libvulkan_radeon.ps5.a); extra+=(sp_vert.h sp_frag.h runtime.imports); fi
+elif [[ ${OF_NATIVE_LAB:-56} == 60 ]]; then
+    archives=()
+    extra=(agc_private.h convert55.h {in1080,in1440,in2160,out1080,out1440,out2160,real}.{spv,ngs}
+           graph{1080,1440,2160}.ngp)
+elif [[ $profile == present ]]; then
     extra=(lab_{blend,orbit,coast}.{h,spv})
 elif [[ $profile == lab-* ]]; then
     extra=(lab_blend.h lab_blend.spv sp_vert.h sp_frag.h)
     if [[ -n ${OF_NGP_KIT:-} ]]; then extra+=(ngp_private.h lab_ngp_{input,output,tiled}.{h,spv} lab_summary.{h,spv}); fi
+    if [[ ${OF_SURFACE63:-0} == 1 ]]; then extra+=(lab_scene63.{h,spv}); fi
+    if [[ ${OF_LOAD49:-0} == 1 ]]; then extra+=(lab_load49.{h,spv}); fi
+    if [[ ${OF_NATIVE56:-0} == 1 ]]; then
+        extra+=(convert55.h {in1080,in1440,in2160,out1080,out1440,out2160,real}.{spv,ngs} presenter56.imports)
+        if [[ ${OF_NATIVE_LAB:-56} == init59 ]]; then extra+=(init59.imports); fi
+    fi
+    if [[ ${OF_GRAPH50:-0} == 1 ]]; then
+        extra+=(lab_ngp_{input,tiled}{1080,1440}.{h,spv})
+        if [[ -n ${OF_AUTO51:-} ]]; then extra+=(graph{1080,1440,2160}.ngp)
+        else extra+=(graph{1080,1440}.{txt,ngp}); fi
+    fi
 elif [[ $profile == probe ]]; then
     extra=(inventory.h frozen.h install/lib/* install/include/openframe/* install/share/OpenFrame/*)
 fi
-sha256sum libvulkan_radeon.ps5.a openframe.pie eboot.elf imports.txt PROVENANCE.txt "${extra[@]}" > SHA256SUMS
+sha256sum "${archives[@]}" openframe.pie eboot.elf imports.txt PROVENANCE.txt "${extra[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS

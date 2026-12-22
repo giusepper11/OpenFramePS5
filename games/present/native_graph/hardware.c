@@ -17,39 +17,9 @@ extern int sceSystemServiceLoadExec(const char *,const char *const []);
 #endif
 enum { W=3840, H=2160, ALIGN=2097152, CMD_WORDS=65536, MARKER=0x7151,
        PAIRS=90, FLIPS=2*PAIRS, BLANK=0x7fffffff };
-static struct native_recorder recorder;
-struct memory { void *ptr; int64_t phys; size_t bytes; };
-static struct memory fixed, work, video, command;
-static int video_handle=-1, registered, unsafe_gpu, unsafe_display;
+#include "device.inc"
+static int video_handle=-1, registered, unsafe_display;
 static void log_line(const char *s) { sceKernelDebugOutText(0,s); }
-static size_t round_up(size_t n) { return (n+ALIGN-1u)&~(size_t)(ALIGN-1u); }
-
-/* CPU cache writeback plus invalidation, before GPU use and after GPU writes. */
-static void flush(const void *p, size_t n)
-{
-    uintptr_t first=(uintptr_t)p&~(uintptr_t)63, end=(uintptr_t)p+n;
-    __asm__ volatile("mfence" ::: "memory");
-    for (uintptr_t a=first;a<end;a+=64) __asm__ volatile("clflushopt %0" : "+m"(*(volatile char *)a));
-    __asm__ volatile("mfence" ::: "memory");
-}
-static int alloc(struct memory *m,size_t bytes,int type,void *hint)
-{
-    m->bytes=round_up(bytes); m->phys=-1; m->ptr=hint;
-    if (sceKernelAllocateDirectMemory(0,sceKernelGetDirectMemorySize(),m->bytes,ALIGN,type,&m->phys)) {
-        m->ptr=NULL; return 0;
-    }
-    if (sceKernelMapDirectMemory(&m->ptr,m->bytes,0x33,0,m->phys,ALIGN)) {
-        sceKernelReleaseDirectMemory(m->phys,m->bytes); m->phys=-1; m->ptr=NULL; return 0;
-    }
-    return 1;
-}
-static int release(struct memory *m)
-{
-    if (!m->ptr) return 1;
-    if (sceKernelMunmap(m->ptr,m->bytes)) return 0;
-    m->ptr=NULL;
-    return m->phys<0 || !sceKernelReleaseDirectMemory(m->phys,m->bytes);
-}
 static int flip(int slot,unsigned tag)
 {
     if (sceVideoOutSubmitFlip(video_handle,slot,PS5_VIDEO_OUT_FLIP_VSYNC,tag)) return 0;
@@ -122,32 +92,6 @@ static uint64_t fingerprint(const uint8_t *image)
     }
     return h;
 }
-static int submit(uint64_t session,uint64_t seq,const struct ng_image *a,
-                  const struct ng_image *b,const struct ng_image *out,int expected)
-{
-    uint32_t *words=(uint32_t *)command.ptr;
-    volatile uint32_t *marker=(volatile uint32_t *)((uint8_t *)command.ptr+CMD_WORDS*4);
-    size_t count=0; int generated=0;
-    if (!native_record(&recorder,session,seq,a,b,out,out,words,CMD_WORDS-NG_DONE_WORDS,&count,&generated) ||
-        generated!=expected) return 0;
-    *marker=0;
-    struct ng_words ending={words+count,words+CMD_WORDS,0};
-    ng_emit_done(&ending,(uint64_t)(uintptr_t)marker,MARKER);
-    if (ending.overflow) return 0;
-    flush(fixed.ptr,fixed.bytes); flush(command.ptr,command.bytes);
-    struct ps5_agc_submit_description d={.words=words,.word_count=(uint32_t)(ending.at-words)};
-    unsafe_gpu=1;
-    if (sceAgcDriverSubmitDcb(&d) || sceAgcSuspendPoint()) return 0;
-    for (unsigned n=0;n<10000;n++) {
-        flush((const void *)marker,sizeof *marker);
-        if (*marker==MARKER) {
-            unsafe_gpu=0;
-            return native_complete(&recorder);
-        }
-        sceKernelUsleep(500);
-    }
-    return 0;
-}
 int main(void)
 {
     int ok=0; void *pack=NULL; uint64_t elapsed=0,max_interval=0,max_gpu=0;
@@ -171,6 +115,11 @@ int main(void)
     stage="validate graph";
     if (!native_open(&recorder,pack,(uint64_t)size,W,H,65536) ||
         recorder.graph.fixed_bytes>16*1024*1024 || recorder.graph.images_bytes>256*1024*1024) goto done;
+    /* This standalone test allocates only RGBA8 external surfaces. */
+    for (uint32_t i=0;i<recorder.graph.pack->image_count;i++) {
+        const struct ngp_image *image=&recorder.graph.images[i];
+        if (image->role!=NGP_WORK && image->format!=NGP_RGBA8) goto done;
+    }
     struct ng_image a,b,out;
     if (ng_image_tiled(&a,NG_FMT_RGBA8,W,H)) goto done;
     size_t stride=round_up((size_t)a.bytes);

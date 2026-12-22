@@ -12,13 +12,17 @@ layout(std430,binding=2) writeonly buffer Output { uint pixels[]; };
 void main()
 {
     uint i=gl_GlobalInvocationID.x;
-#ifdef LAB_VIEWER
+#ifdef LAB_HDR63
+    pixels[tile(i%3840u,i/3840u)]=a[i];
+#elif defined(LAB_VIEWER)
     if (i>=1920u*1080u) return;
     uint address=tile(i%1920u,i/1920u);
 #else
     uint address=i;
 #endif
+#ifndef LAB_HDR63
     uint x=a[i], y=b[i];
     // Per-channel floor((x+y)/2) without carries across BGRA lanes.
     pixels[address]=(x & y)+(((x ^ y) & 0xfefefefeu)>>1);
+#endif
 }

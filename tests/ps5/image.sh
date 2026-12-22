@@ -15,7 +15,7 @@ elif [[ $# == 2 && $2 == --lab-sponza ]]; then
     title=PPSA99322
     name=OpenFrame-Lab-Sponza-PPSA99322.exfat
     if [[ ${OF_LAB17_HANGAR_SLOT:-0} == 1 ]]; then
-        [[ ${OF_SURFACE17:-0} == 1 ]] || exit 2
+        [[ ${OF_SURFACE17:-0} == 1 || ${OF_SCENE68:-0} == 1 ]] || exit 2
         title=PPSA99321
         name=OpenFrame-Lab-Hangar-PPSA99321.exfat
     fi

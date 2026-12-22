@@ -32,6 +32,96 @@ enum { ALIGNMENT=2*1024*1024,
 static void *pages;
 static unsigned next_frame;
 static int connected;
+#ifdef LAB_LOAD49
+#include "lab_load49.h"
+#ifdef LAB_CONT52
+#include "../load52.h"
+#endif
+#ifdef LAB_HOST
+#include <time.h>
+static uint64_t load49_now(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC,&ts);
+    return (uint64_t)ts.tv_sec*1000000+ts.tv_nsec/1000;
+}
+#else
+extern uint64_t sceKernelGetProcessTime(void);
+#define load49_now sceKernelGetProcessTime
+#endif
+
+enum { LOAD49_GROUPS=6144, LOAD49_LOCAL=64, LOAD49_PROBE=2048, LOAD49_MAX=24576, LOAD49_SCALE=1024 };
+static struct radv_pass load49_pass;
+static struct radv_resource load49_work;
+static unsigned load49_target,load49_rounds;
+static uint64_t load49_rate;
+static const VkDescriptorSetLayoutBinding load49_binding={
+    .binding=0,.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,.descriptorCount=1,
+    .stageFlags=VK_SHADER_STAGE_COMPUTE_BIT
+};
+static const VkFormat load49_format=VK_FORMAT_UNDEFINED;
+static const uint32_t load49_bytes=(1+LOAD49_GROUPS*LOAD49_LOCAL)*sizeof(uint32_t);
+static const struct shader load49_shader={"load49",lab_load49,sizeof lab_load49,
+    &load49_binding,1,{LOAD49_LOCAL,1,1},&load49_format,&load49_bytes};
+
+int bridge_target49(unsigned target_us)
+{
+    if (target_us && target_us!=20000 && target_us!=24000 && target_us!=27000 &&
+        target_us!=25000 && target_us!=30000 && target_us!=32000) return 0;
+    load49_target=target_us;
+    load49_rounds=0;
+    load49_rate=0;
+    return 1;
+}
+
+unsigned bridge_load49_rounds(void) { return load49_rounds; }
+
+static int load49_open(void)
+{
+    return !radv_compile(&gpu.c,&load49_shader,&load49_pass) &&
+        !radv_allocate(&gpu.c,&load49_work,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,
+                       (VkExtent3D){0},load49_bytes) &&
+        radv_bind(&gpu.c,&load49_pass,&load49_work,1);
+}
+
+static int load49_dispatch(unsigned id,uint64_t draw_begin)
+{
+    uint64_t begin=load49_now(),draw=begin-draw_begin;
+    load49_rounds=0;
+    if (!load49_target || draw>=load49_target) return 0;
+
+    /* Use the seed as a small probe. Keep adjusting to the observed
+     * compute throughput and Hangar draw time. */
+    uint64_t wanted=load49_target-draw;
+    uint64_t rounds=load49_rate?wanted*LOAD49_SCALE/load49_rate:LOAD49_PROBE;
+    (void)id;
+    if (!rounds) return 0;
+    uint32_t work=rounds>LOAD49_MAX?LOAD49_MAX:(uint32_t)rounds;
+    VkCommandBuffer cmd=gpu.producer.cmd;
+    OK(gpu.ResetCommandBuffer(cmd,0));
+    VkCommandBufferBeginInfo info={.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    OK(gpu.BeginCommandBuffer(cmd,&info));
+    gpu.CmdUpdateBuffer(cmd,load49_work.buffer,0,sizeof work,&work);
+    VkMemoryBarrier barrier={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT,.dstAccessMask=VK_ACCESS_SHADER_READ_BIT};
+    gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                           0,1,&barrier,0,NULL,0,NULL);
+    gpu.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,load49_pass.pipeline);
+    gpu.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,load49_pass.layout,
+                               0,1,&load49_pass.set,0,NULL);
+    gpu.CmdDispatch(cmd,LOAD49_GROUPS,1,1);
+    OK(gpu.EndCommandBuffer(cmd));
+    int rc=submit_and_wait(cmd,&gpu.producer);
+    if (rc) return rc;
+
+    uint64_t rate=(load49_now()-begin)*LOAD49_SCALE/work;
+    if (!rate) rate=1;
+    load49_rate=load49_rate?(7*load49_rate+rate)/8:rate;
+    load49_rounds=work;
+    return 0;
+}
+#endif
 #ifdef LAB_REPLAY32
 #include <stdio.h>
 #include <string.h>
@@ -177,7 +267,14 @@ int bridge_connect(void)
 {
     int rc=orbit_open();
     if (rc) return -rc;
+#ifdef LAB_NATIVE56
+    if (!gpu.c.device) return -__LINE__;
+#else
     if (!viewer_device_handle() || gpu.c.device==viewer_device_handle()) return -__LINE__;
+#endif
+#ifdef LAB_LOAD49
+    if (!load49_open()) return -__LINE__;
+#endif
 #ifdef LAB_HOST
     if (posix_memalign(&pages,ALIGNMENT,CAPACITY)) return -__LINE__;
 #else
@@ -251,7 +348,14 @@ int bridge_receive(unsigned id,void *target)
 {
     if (!connected || id!=next_frame || id>=BR_COUNT ||
         target!=(char *)pages+(id%2)*BR_STRIDE) return 0;
+#ifdef LAB_CONT52
+    if (id > LAB_WINDOWS52 * 60u) return 0;
+    load49_target=lab_target52(id);
+#endif
     int rc=0;
+#ifdef LAB_LOAD49
+    uint64_t draw_begin=load49_now();
+#endif
 #ifdef LAB_BENCH9
     if (id>=expected) return 0;
 #ifdef LAB_REPLAY32
@@ -305,6 +409,9 @@ int bridge_receive(unsigned id,void *target)
 #else
     if (!rc) rc=orbit_source(ORBIT,id);
 #endif
+#ifdef LAB_LOAD49
+    if (!rc) rc=load49_dispatch(id,draw_begin);
+#endif
     if (rc<0) return rc;
     if (rc) return 0;
 #ifdef LAB_QUALITY15
@@ -335,6 +442,10 @@ void bridge_close(void)
 #ifdef LAB_REPLAY32
     free(images);
     images=NULL;
+#endif
+#ifdef LAB_LOAD49
+    radv_retire(&gpu.c,&load49_pass);
+    radv_release(&gpu.c,&load49_work);
 #endif
     orbit_close();
 #ifdef LAB_HOST

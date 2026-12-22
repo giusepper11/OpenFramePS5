@@ -1,5 +1,6 @@
 """Validate one Lab 9–30 console run and write a phase table to stdout."""
 import csv
+from itertools import chain
 import math
 import re
 import sys
@@ -91,6 +92,7 @@ PLANS = {30: PLAN30, 29: PLAN29, 28: PLAN28, 27: PLAN27, 26: PLAN26, 25: PLAN25,
          15: PLAN15, 16: PLAN16, 17: PLAN16[:-1], 18: PLAN16[:-1], 19: PLAN16[:-1], 20: PLAN16[:-1], 23: PLAN16[:-1]}
 KINDS = {30: "variable X2", 29: "X2 latency", 28: "X2 occlusion", 27: "fractional quality", 26: "X2 X3 X4", 25: "display", 9: "benchmark", 10: "latency", 11: "adaptive", 12: "guarded", 13: "recovery",
          14: "flow", 15: "quality", 16: "integrated", 17: "portable", 18: "pacing", 19: "interpolation", 20: "generation", 23: "capture"}
+GRAPH50_HEIGHTS = (2160, 1440, 1080)
 
 
 def require(ok, reason):
@@ -123,7 +125,22 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
 
     if version is None:
         version = 11 if lab11 else 10 if lab10 else 9
+    first = next(messages, "")
+    synthetic = first == "synthetic linear RGB 0..7.5, FP16 H=1, 4K graph, 1080p SDR output"
+    if synthetic:
+        require(version in (14, 15), "unexpected FP16 experiment")
+    else:
+        messages = chain((first,), messages)
     build = take(f"build={version} ")
+    native55 = version == 55
+    graph50 = version in (50,55)
+    if native55:
+        require(build == "HANGAR RT LSFG 4.0 native AGC quality", "invalid native quality build")
+        version = 15
+    elif graph50:
+        require(build in ("HANGAR RT LSFG 4.0 Vulkan+AGC3 timing", "HANGAR RT LSFG 4.0 Vulkan+AGC3 quality"),
+                "invalid Lab 50 workload")
+        version = 15 if build.endswith("quality") else 14
     visual = version in (33, 40)
     replay = version == 32 or visual
     scores = []
@@ -147,10 +164,25 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         require(scene == "MIXED", "missing application switch")
     else:
         require(scene == "HANGAR RT" or (version >= 17 and scene == "SPONZA"), "unknown viewer")
-    require(build == f"{scene} LSFG 4.0 dual Vulkan {kind}", "build mismatch")
-    take(f"surface={version} route={version} distinct_devices=1")
-    take(f"route={version} input=import import_error_line=0")
+    v3 = graph50 or (version in (14, 15) and not synthetic and build == f"HANGAR RT LSFG 4.0 Vulkan+AGC3 {kind}")
+    if v3:
+        variant = fields("variant", "tiled barriers")
+        require(all(v in (0, 1) for v in variant.values()), "invalid AGC variant")
+        if version == 15 or graph50:
+            require(variant == {"tiled": 0, "barriers": 1}, "workload requires scheduled linear AGC")
+    v2 = v3 or (version == 14 and not synthetic and build == "HANGAR RT LSFG 4.0 Vulkan+AGC2 flow")
+    agc = v2 or (version == 14 and not synthetic and build == "HANGAR RT LSFG 4.0 Vulkan+AGC flow")
+    require(agc or build == f"{scene} LSFG 4.0 dual Vulkan {kind}", "build mismatch")
+    if native55:
+        take("surface=55 route=15 presenter=AGC")
+        take("route=15 input=shared import_error_line=0")
+    else:
+        take(f"surface={version} route={version} distinct_devices=1")
+        take(f"route={version} input=import import_error_line=0")
     take("opening buffers=3 stride=10485760")
+    if native55:
+        for h in (1080,1440,2160):
+            take(f"conversion lab=55 height={h} pass=1")
     renderer = "renderer" if version >= 17 else "hangar"
     mem = fields("memory", f"{renderer} peak graph probe shared output")
     require(mem["peak"] >= mem[renderer] > 0 and mem["graph"] and mem["probe"]
@@ -158,17 +190,30 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
     rows = []
     flips = 0
     plan = [(2, 60, 0, 0, 0, 0, 0, 33)] * 2 if replay else PLANS[version]
+    if graph50:
+        cases = [(2, pairs, 0, 3, 7500, 33) for pairs in (60, 240)]
+        if version == 15:
+            cases = [(2, 120, 0, 3, 7500, step, 33) for step in (2, 8)]
+        plan = cases * len(GRAPH50_HEIGHTS)
     if visual:
         plan += [(2, 30, 0, 0, 0, 0, 0, 33)] * 2
     targets = (30,) if replay else (30, 25, 30, 20, 30, 15, 30)
     sizes = {33 if version >= 16 else 50: mem["graph"]}
+    extent_sizes = {}
     real_grids, mid_grids = {}, {}
     rates = []
     fractions = []
     references = {}
     selected = 33
     for index, (mode, pairs, repeat, *settings) in enumerate(plan):
+        if graph50:
+            extent = fields("extent", "phase width height")
+            height = GRAPH50_HEIGHTS[index // 2]
+            require((extent["phase"], extent["width"], extent["height"]) == (index, height * 16 // 9, height),
+                    "graph extent plan mismatch")
         start = fields("begin", "phase mode pairs repeat")
+        if graph50:
+            start.update(graph_width=extent["width"], graph_height=extent["height"])
         if version >= 17:
             start["scene"] = scene
             if version == 23:
@@ -181,7 +226,8 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
             if version == 25 and not flow:
                 flow = selected
             require(profile["phase"] == index and profile["flow"] == flow, "flow plan mismatch")
-            require(0 < profile["bytes"] == sizes.setdefault(flow, profile["bytes"]), "graph size drift")
+            graph_size = extent_sizes.setdefault(height, profile["bytes"]) if graph50 else sizes.setdefault(flow, profile["bytes"])
+            require(0 < profile["bytes"] == graph_size, "graph size drift")
             start.update(profile)
         if version == 30:
             size = pairs if replay else 60
@@ -325,6 +371,32 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         result = fields("result", "phase mode real mid hold us late dt95 dt99 max fallback")
         work = fields("work", "phase render50 render95 over mid95 age95 blocked changed distinct real_sig mid_sig")
         end = fields("resident", f"phase {renderer} graph")
+        if v2:
+            stages = "prep input record cache send wait finish output flip"
+            for pct in (50, 95):
+                sample = fields("stages", "phase pct n " + stages)
+                require((sample["phase"], sample["pct"], sample["n"]) == (index, pct, pairs),
+                        "AGC stage sample mismatch")
+                for key in stages.split():
+                    value = sample[key]
+                    if pct == 95:
+                        require(value >= work[key+"50"], "AGC percentile order")
+                        require(key == "flip" or value <= work["mid95"], "AGC stage exceeds MID")
+                    work[key+str(pct)] = value
+        if v3:
+            counters = fields("gpu", "phase valid ticks50 ticks95 ticks_sum submit_us dispatches barriers flushes words")
+            require(counters.pop("phase") == index, "GPU phase order")
+            valid = counters["valid"]
+            ticks = counters["ticks_sum"]
+            require(valid == pairs and 0 < counters["ticks50"] <= counters["ticks95"] <= ticks
+                    and ticks <= counters["submit_us"] * 101, "missing or inconsistent GPU timestamps")
+            require(counters["dispatches"] == pairs * (333 if flow == 50 else 301)
+                    and 0 < counters["barriers"] <= counters["flushes"] <= counters["dispatches"]
+                    and counters["words"] > counters["dispatches"], "invalid GPU graph counts")
+            work.update(counters, tiled=variant["tiled"], scheduled=variant["barriers"],
+                        gpu50_us=f'{counters["ticks50"]/100:.2f}',
+                        gpu95_us=f'{counters["ticks95"]/100:.2f}',
+                        residual_mean_us=f'{(counters["submit_us"] - ticks/100)/valid:.2f}')
         require(all(part["phase"] == index for part in (start, result, work, end)), "phase order")
         require(start["mode"] == result["mode"] == mode and start["pairs"] == pairs
                 and start["repeat"] == repeat, "workload mismatch")
@@ -477,10 +549,12 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
                                  real_sig=work["real_sig"], mid_sig=work["mid_sig"])
             rates[-1].update({key: work[key] for key in
                               ("changed", "distinct", "mid95", "real_sig", "mid_sig")})
-        elif version in (14, 29, 30):
-            require(real_grids.setdefault(pairs, work["real_sig"]) == work["real_sig"],
+        elif version in (14, 29, 30) or graph50:
+            source = (pairs, start.get("step")) if graph50 else pairs
+            require(real_grids.setdefault(source, work["real_sig"]) == work["real_sig"],
                     "source grid changed")
-            require(mid_grids.setdefault((pairs, flow), work["mid_sig"]) == work["mid_sig"],
+            graph = (source, height) if graph50 else (pairs, flow)
+            require(mid_grids.setdefault(graph, work["mid_sig"]) == work["mid_sig"],
                     "midpoint replay changed")
         if version in (12, 16, 17, 18, 19, 20, 23, 25, 26, 27, 28, 29, 30):
             require(start["misses"] <= result["late"], "excess guard events")
@@ -506,12 +580,18 @@ def analyze(lines, lab10=False, *, lab11=False, version=None):
         return mem, fractions
     if visual:
         return mem, scores
+    if agc:
+        for row in rows:
+            row["native_agc"] = 3 if v3 else 2 if v2 else 1
+    if synthetic:
+        for row in rows:
+            row["synthetic_fp16"] = 1
     return mem, rates if version == 30 else rows
 
 
 if __name__ == "__main__":
     try:
-        versions = sorted([*PLANS, 31, 32, 33, 40, 41])
+        versions = sorted([*PLANS, 31, 32, 33, 40, 41, 50, 55])
         require(not sys.argv[1:] or sys.argv[1:] in [[f"--lab{v}"] for v in versions],
                 "usage: analyze_lab9.py [" + "|".join(f"--lab{v}" for v in versions) + "]")
         memory, phases = analyze(sys.stdin, version=int(sys.argv[1][5:]) if sys.argv[1:] else 9)

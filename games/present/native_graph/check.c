@@ -26,10 +26,30 @@ int main(int argc, char **argv)
     uint64_t gpu = ((uint64_t)recorder.graph.address32_hi << 32) | 0x100000u;
     CHECK(native_place(&recorder, fixed, gpu, 0x1000000000ull));
     struct ng_image a, b, scratch, added;
-    CHECK(!ng_image_linear(&a, NG_FMT_RGBA8, 3840, 2160));
+    enum ng_format format = NG_FMT_RGBA8;
+    for (uint32_t i = 0; i < recorder.graph.pack->image_count; i++) {
+        const struct ngp_image *image = &recorder.graph.images[i];
+        if (image->role == NGP_NEWER) {
+            CHECK(image->format == NGP_RGBA8 || image->format == NGP_RGBA16F);
+            if (image->format == NGP_RGBA16F) format = NG_FMT_RGBA16F;
+        }
+    }
+    CHECK(!ng_image_linear(&a, format, 3840, 2160));
     b = scratch = added = a;
     a.address = 0x2000000000ull; b.address = 0x2100000000ull;
     scratch.address = 0x2200000000ull; added.address = 0x2300000000ull;
+#ifdef LAB_HDR64
+    CHECK(format == NG_FMT_RGBA16F && a.pitch == 3840 && a.bytes >= 3840*2160*8);
+    /* The two write-only roles share a single allocation on the console. */
+#ifdef LAB_COMPACT65
+    CHECK(!ng_image_tiled(&scratch, NG_FMT_RGBA8, 3840, 2160));
+    CHECK(scratch.bytes <= 32*1024*1024);
+    scratch.address = 0x2200000000ull;
+    added = scratch;
+#else
+    added.address = scratch.address;
+#endif
+#endif
     uint32_t *cmd = calloc(100000, sizeof *cmd);
     CHECK(cmd);
     size_t words = 0;

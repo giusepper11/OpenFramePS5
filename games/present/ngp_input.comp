@@ -1,8 +1,18 @@
 #version 450
+#ifdef LAB_HDR63
+#extension GL_GOOGLE_include_directive : require
+#include "pq63.glsl"
+#endif
+#ifdef AGC_TILED
+#extension GL_GOOGLE_include_directive : require
+#include "agc_tile.glsl"
+#endif
 layout(local_size_x=16,local_size_y=16) in;
 layout(std430,binding=0) readonly buffer Frame { uint bgra[]; };
-#ifdef UHD_FIXTURE
+#if defined(UHD_FIXTURE) || defined(AGC_LINEAR)
 layout(std430,binding=1) writeonly buffer Final { uint pixels[]; };
+#elif defined(LAB_HDR_EXPERIMENT)
+layout(binding=1,rgba16f) uniform writeonly image2D dst;
 #else
 layout(binding=1,rgba8) uniform writeonly image2D dst;
 #endif
@@ -14,20 +24,51 @@ vec4 sampleColor(ivec2 p)
 void main()
 {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
-#ifndef UHD_FIXTURE
+#ifdef LAB_HDR63
+    imageStore(dst,p,vec4(decodePQ(bgra[p.y*3840+p.x]),1.0));
+#else
+#ifdef AGC_GRAPH_W
+    if (any(greaterThanEqual(p,ivec2(AGC_GRAPH_W,AGC_GRAPH_H)))) return;
+#if AGC_GRAPH_W == 1920 && AGC_GRAPH_H == 1080
+    pixels[p.y*AGC_GRAPH_W+p.x]=packUnorm4x8(sampleColor(p));
+    return;
+#endif
+#endif
+#if !defined(UHD_FIXTURE) && !defined(AGC_LINEAR)
     if (bgra.length()==3840*2160) {
-        imageStore(dst,p,unpackUnorm4x8(bgra[p.y*3840+p.x]).bgra);
+        vec4 direct=unpackUnorm4x8(bgra[p.y*3840+p.x]).bgra;
+#ifdef LAB_HDR_EXPERIMENT
+        direct.rgb=7.5*pow(direct.rgb,vec3(2.2));
+#endif
+        imageStore(dst,p,direct);
         return;
     }
 #endif
+#ifdef AGC_GRAPH_W
+    vec2 uv=(vec2(p)+0.5)*(vec2(1920,1080)/vec2(AGC_GRAPH_W,AGC_GRAPH_H))-0.5;
+#else
     vec2 uv=(vec2(p)+0.5)*0.5-0.5;
+#endif
     ivec2 q=ivec2(floor(uv));
     vec2 w=fract(uv);
     vec4 color=mix(mix(sampleColor(q),sampleColor(q+ivec2(1,0)),w.x),
                    mix(sampleColor(q+ivec2(0,1)),sampleColor(q+1),w.x),w.y);
-#ifdef UHD_FIXTURE
+#ifdef AGC_LINEAR
+#ifdef AGC_TILED
+    pixels[agcTile(uint(p.x),uint(p.y))]=packUnorm4x8(color);
+#elif defined(AGC_GRAPH_W)
+    pixels[p.y*AGC_GRAPH_W+p.x]=packUnorm4x8(color);
+#else
+    pixels[p.y*3840+p.x]=packUnorm4x8(color);
+#endif
+#elif defined(UHD_FIXTURE)
     pixels[p.y*3840+p.x]=packUnorm4x8(color.bgra);
 #else
+#ifdef LAB_HDR_EXPERIMENT
+    // Synthetic linear light for testing the H path with SDR Hangar inputs.
+    color.rgb=7.5*pow(color.rgb,vec3(2.2));
+#endif
     imageStore(dst,p,color);
+#endif
 #endif
 }

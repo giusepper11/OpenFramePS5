@@ -53,6 +53,25 @@ Use Python 3 and the [viewer prerequisites and commands](viewers.md#reproduction
 for both host checks and packaging. Use fresh output directories.
 Unset the variable to build the original viewer comparison.
 
+### Flow 33 auto profile
+
+Use the local builder with the pinned kit and the prepared `work` directory
+from the kit. Choose a new directory for the size tiers.
+
+```sh
+python3 games/present/build_lsfg4.py --kit fgng-lsfg4-kit-2.tar.xz \
+    --prepared "$KIT/work" --profile auto --output "$PWD/private-auto51"
+```
+
+The builder also accepts `--dll` in WSL with Windows interop. The profile
+produces `graph2160.ngp`, `graph1440.ngp`, `graph1080.ngp`, and `build.json`.
+The report records the dimensions, size and pinned digest of each SDR pack.
+The 1440p and 1080p graphs use the local dimension and dispatch model.
+Keep the entire directory private with the other converted artifacts.
+See [Lab 51](surface51.md) for automatic selection in the Hangar RT viewer.
+
+### Original viewer checks
+
 Host checks compare every visible output pixel with the generated buffer,
 compare two consecutive pairs against arithmetic blending and replay the
 first pair after a reset. On PS5, collect a single automatic run per log.

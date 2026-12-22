@@ -14,6 +14,12 @@ PROFILES = {
          "c88344c96700dc1b546266ac2a248d21d23ec3fd55b84fa4bea6d48385ebbd4f"),
 }
 MODULES = "061393d2c2fd7f2b6e5e80d9806590b4adf902ed98efbf58828067b8ccc0ce15"
+FP16_PACKS = {
+    25: "a18952b21d27f28606737359f3b08c7fb6c36befe24ba4c4772500e4d8d28f17",
+    33: "0721af37d9099123c96da2f76a27a8aac6fbd65f45837ce86fbf7f7aefc9d131",
+    50: "3fb1215cf02404577bd6104f1452e3c80d0152c5225ab36c9ae75068e745162b",
+}
+FP16_MODULES = "8619549cd47cb3f33a21e6a9318d0a310afb4d20a861eae789d08b731f7d5937"
 
 
 def require(ok, message):
@@ -37,17 +43,23 @@ def cs_entry(data):
     raise SystemExit("No compute entry")
 
 
-def generate(kit, flow=50, path=None):
+def generate(kit, flow=50, path=None, fp16=None):
     pack = (path or kit / "lsfg4.ngp").read_bytes()
     graph = (kit / f"data/pack_3840x2160_f{flow}.txt").read_bytes()
     expected, manifest = PROFILES[flow]
+    if fp16:
+        expected = FP16_PACKS[flow]
     require(sha256(pack).hexdigest() == expected, f"Expected the verified 4K flow-{flow} NGP")
     require(sha256(graph).hexdigest() == manifest, "Unknown shader order")
     suffix = "" if flow == 50 else f"_{flow}"
     order = [int(row.split()[2].split(".")[0]) for row in graph.decode().splitlines()
              if row.startswith("shader ")]
     modules = {i: (kit / f"work/spv/{i}.spv").read_bytes() for i in range(401, 433)}
-    require(sha256(b"".join(modules.values())).hexdigest() == MODULES, "SPIR-V inventory mismatch")
+    if fp16:
+        for ident in (401, 404):
+            modules[ident] = (fp16 / f"{ident}.spv").read_bytes()
+    require(sha256(b"".join(modules.values())).hexdigest() == (FP16_MODULES if fp16 else MODULES),
+            "SPIR-V inventory mismatch")
     h = unpack_from("<24I", pack)
     require(h[4:7] == (3840, 2160, 2) and h[9] == len(order) == 32, "Unexpected shape")
     require(h[17] == 32 and h[19] == 20, "Unexpected parameter block")
@@ -94,7 +106,13 @@ def generate(kit, flow=50, path=None):
 if __name__ == "__main__":
     require(len(argv) in (3, 5), "usage: ngp_inventory.py KIT OUTPUT_HEADER [PACK33 PACK25]")
     kit = Path(argv[1])
-    header = generate(kit)
-    for flow, path in zip((33, 25), argv[3:]):
-        header += generate(kit, flow, Path(path))
+    if len(argv) == 5 and argv[3] == "--hdr-experiment":
+        header = "#define LAB_HDR_EXPERIMENT 1\n"
+        for flow in (50, 33, 25):
+            folder = Path(argv[4]) / str(flow)
+            header += generate(kit, flow, folder / "lsfg4-fp16.ngp", folder)
+    else:
+        header = generate(kit)
+        for flow, path in zip((33, 25), argv[3:]):
+            header += generate(kit, flow, Path(path))
     Path(argv[2]).write_text(header, encoding="ascii")

@@ -1,6 +1,9 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "../../src/radv/masks.glsl"
+#ifdef LAB_SCENE68
+#include "../present/scene68.glsl"
+#endif
 layout(early_fragment_tests) in;
 layout(set=0,binding=0) uniform sampler2DArray maps[3];
 layout(push_constant) uniform Camera {
@@ -53,6 +56,9 @@ void main() {
         if (abs(r-.29)<.025 || abs(r-1.02)<.024) paint=vec3(.016,.022,.032);
         float shade=dot(abs(n),vec3(.52,.74,1.0));
         color=uv.z < -2.5 ? vec4(.025,.58,.93,.60) : vec4(paint*shade,1);
+#ifdef LAB_SCENE68
+        color.rgb=scene68(color.rgb);
+#endif
         linearColor=color;
         vec2 hints=ofTemporalMasks(color.a,.2);
         reactive=hints.x;
@@ -94,7 +100,11 @@ void main() {
         vec3 spec=mix(vec3(0.04),base,rm.y);
         lit=lit*(1.0-0.75*rm.y)+spec*(ambient*rm.y+sky*sun*gloss*(0.2+2.0*smoothness));
     }
+#ifdef LAB_SCENE68
+    color=vec4(scene68(lit),1);
+#else
     color = vec4(lit/(1.0+lit*0.65),1);
+#endif
     linearColor = color;
     background=vec4(color.rgb,0);
 }

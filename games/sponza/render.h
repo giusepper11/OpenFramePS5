@@ -30,7 +30,9 @@ typedef struct {
 struct of_fsr_radv_device;
 int sp_device(sp_renderer *, struct of_fsr_radv_device *);
 #ifdef LAB_VIEWER
-#ifdef LAB_LIVE41
+#ifdef LAB_ASYNC69
+VkCommandBuffer sp_record_direct(sp_renderer *,const float vp[16],unsigned slot,const char **error);
+#elif defined(LAB_LIVE41)
 /* Record a finished attachment into a producer-owned shared slot. */
 struct final_surface;
 VkCommandBuffer sp_record_live(sp_renderer *,const float vp[16],

@@ -20,7 +20,9 @@ def modules(path):
     names = re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic)
     expected = {"libSceAgc.prx", "libSceAgcDriver.prx", "libSceVideoOut.sprx",
                 "libSceLibcInternal.sprx", "libSceSystemService.sprx", "libkernel.sprx"}
-    if sponza or present:
+    if standalone60:
+        expected.remove("libSceVideoOut.sprx")
+    elif sponza or (present and not (video46 or hdr63 or hdr64 or init59)):
         expected.update(("libScePad.sprx", "libSceUserService.sprx"))
     if path == elf:
         expected = {name.replace(".sprx", ".prx") for name in expected}
@@ -29,6 +31,12 @@ def modules(path):
 
 
 lab_viewer = sys.argv[3:] in (["lab-hangar"], ["lab-sponza"])
+scene68 = os.environ.get("OF_SCENE68") == "1"
+hdr64 = (sys.argv[3:] == ["lab-hangar"] or scene68) and os.environ.get("OF_NATIVE_LAB") == "64"
+hdr63 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_SURFACE63") == "1"
+video46 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_SURFACE46") == "1"
+init59 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_NATIVE_LAB") == "init59"
+standalone60 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_NATIVE_LAB") == "60"
 require(lab_viewer or len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] in ("probe", "sponza", "hangar", "present")),
         "Expected PIE ELF [probe|sponza|hangar|present|lab-hangar|lab-sponza]")
 present = lab_viewer or sys.argv[3:] == ["present"]
@@ -50,7 +58,35 @@ if "of_fg_record" in code:
 required = ("lab_plan", "gpu_source", "lab_confirm", "lab_check", "producer_start",
             "gpu_render", "radv_CreateComputePipelines", "vk_common_CmdDispatch") if present else (
                 scene if sponza else probe)
-if lab_viewer:
+if standalone60 or hdr64:
+    if not scene68:
+        common = ("_start", "main")
+    required = ("lab_init59_run", "gpu_attach", "gpu_render", "native_record")
+    if hdr64:
+        required = ("gpu_source", "gpu_attach", "gpu_render", "native_record", "gpu_memory63")
+        if os.environ.get("OF_RUNTIME67") == "1":
+            required += ("of66_open", "of66_close", "of66_process", "of66_reset", "of66_memory")
+    forbidden = [name for name in code if re.match(r"vk|radv_|ac_|aco_|vulkan", name, re.I)]
+    if scene68:
+        required += ("viewer_frame", "radv_CreateGraphicsPipelines", "of66_process")
+        if os.environ.get("OF_ASYNC69"):
+            required += ("sp_record_direct", "launch69", "poll69")
+            if os.environ.get("OF_SDK72"):
+                required += ("of_agc_initialize", "of_agc_register_surface", "of_agc_enable",
+                             "of_agc_submit_frame", "of_agc_generate_frame", "of_agc_shutdown",
+                             "of_agc_get_stats")
+            require("sp_record_final" not in code, "Unexpected transfer path")
+        else:
+            required += ("sp_record_final",)
+    else:
+        require(not forbidden, f"Unexpected Vulkan or Mesa code: {forbidden}")
+elif init59:
+    required = ("lab_init59_run", "gpu_attach", "gpu_render", "native_record")
+elif hdr63:
+    required = ("gpu_source", "gpu_render", "ngp_record", "gpu_memory63", "radv_CreateComputePipelines")
+elif video46:
+    required = ()
+elif lab_viewer:
     required += ("sp_create", "sp_load", "viewer_frame", "radv_CreateGraphicsPipelines")
     if os.environ.get("OF_SURFACE41") == "1":
         require(sys.argv[3] == "lab-sponza", "Live OGM requires Sponza")
@@ -73,6 +109,13 @@ require("fe10" in header and "FreeBSD" in header, "Unexpected target ELF type")
 modules(pie)
 dynamic, names = modules(elf)
 imports = output("llvm-nm", "-D", "-u", pie).splitlines()
+if init59 or standalone60 or hdr64:
+    require({"sceAgcInit", "sceAgcDriverSubmitDcb"} <= {line.split()[-1] for line in imports},
+            "Missing standalone AGC imports")
+if video46 or hdr63 or hdr64:
+    require({"sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSubmitFlip",
+             "sceVideoOutGetFlipStatus", "sceVideoOutClose"} <= {line.split()[-1] for line in imports},
+            "Missing VideoOut probe imports")
 require("sceSystemServiceLoadExec" in {line.split()[-1] for line in imports},
         "Missing shell exit request")
 for line in imports:

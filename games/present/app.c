@@ -4,6 +4,9 @@
 #include "bridge.h"
 #endif
 #include "gpu.h"
+#ifdef LAB_AGC_V2
+#include "native_graph/timing.h"
+#endif
 #if defined(LAB_OGM40) || defined(LAB_LIVE41)
 #include "ogm/ogm.h"
 #endif
@@ -29,7 +32,7 @@ extern int scePadOpen(int,int,int,const void *);
 extern int scePadReadState(int,void *);
 extern int scePadClose(int);
 
-#ifndef LAB_TEST_PLATFORM
+#if !defined(LAB_TEST_PLATFORM) && (!defined(LAB_HDR64) || defined(LAB_SCENE68))
 int __wrap_mkstemp(char *path) { return ps5_mkstemps(path,0); }
 ssize_t __wrap_readlink(const char *path, char *buffer, size_t size)
 {
@@ -43,7 +46,23 @@ ssize_t __wrap_readlink(const char *path, char *buffer, size_t size)
 #define LOG(...) do { char line[256]; snprintf(line,sizeof line,"[PresentLab] " __VA_ARGS__); \
     sceKernelDebugOutText(0,line); } while (0)
 
+#ifdef LAB_VIDEO46
+#include "video46.h"
+extern int sceVideoOutGetOutputStatus(int,void *);
+enum { ALIGN=2097152, STRIDE=32*1024*1024, BLANK=0x7fffffff };
+static unsigned output_range(int video,const char *stage)
+{
+    uint64_t raw[24]={0};
+    unsigned fields[2];
+    int rc=sceVideoOutGetOutputStatus(video,raw);
+    memcpy(fields,raw,sizeof fields);
+    LOG("status stage=%s rc=%x resolution=%u dynamic_range=%u\n",
+        stage,(unsigned)rc,fields[0],fields[1]);
+    return rc ? 0 : fields[1];
+}
+#else
 enum { ALIGN=2097152, STRIDE=((LAB_WORDS*4+ALIGN-1)/ALIGN)*ALIGN, BLANK=0x7fffffff };
+#endif
 typedef struct {
     int video, allocated, mapped, registered;
     int64_t physical;
@@ -65,6 +84,12 @@ static int open_display(display *d,unsigned count)
     d->bytes=STRIDE*count;
     d->video=sceVideoOutOpen(PS5_VIDEO_OUT_USER_SYSTEM,0,0,NULL);
     if (d->video<0) return checked("open",d->video);
+#ifdef LAB_VIDEO46
+    if (output_range(d->video,"open")!=2) {
+        LOG("SKIP HDR output unavailable or unknown\n");
+        return 0;
+    }
+#endif
     if (!checked("allocate",sceKernelAllocateDirectMemory(0,sceKernelGetDirectMemorySize(),
             d->bytes,ALIGN,3,&d->physical))) return 0;
     d->allocated=1;
@@ -74,8 +99,13 @@ static int open_display(display *d,unsigned count)
     for (unsigned i=0;i<count;i++) buffers[i].data=(char *)d->base+i*STRIDE;
     uint64_t attr[10]={0};
     if (!checked("rate",sceVideoOutSetFlipRate(d->video,0))) return 0;
+#ifdef LAB_VIDEO46
+    sceVideoOutSetBufferAttribute2(attr,VIDEO46_PQ,
+        PS5_VIDEO_OUT_TILING_64KB_R_X,3840,2160,0,0,0);
+#else
     sceVideoOutSetBufferAttribute2(attr,PS5_VIDEO_OUT_PIXEL_FORMAT_B8G8R8A8_SDR,
         PS5_VIDEO_OUT_TILING_64KB_R_X,LAB_W,LAB_H,0,0,0);
+#endif
     d->registered=checked("register",sceVideoOutRegisterBuffers2(d->video,0,0,buffers,count,attr,0,NULL));
     return d->registered;
 }
@@ -87,6 +117,9 @@ static int flip(display *d,int slot,unsigned tag,uint64_t *shown,unsigned *fallb
     d->pending=tag;
     uint64_t status[16]={0};
     for (unsigned i=0;i<2000;i++) {
+#ifdef LAB_ASYNC69
+        if (slot==0) poll69();
+#endif
         if (!sceVideoOutGetFlipStatus(d->video,status) && status[3]==tag) {
             uint64_t now=sceKernelGetProcessTime();
             if (shown) {
@@ -113,6 +146,38 @@ static int close_display(display *d)
     return !d->allocated || checked("release",sceKernelReleaseDirectMemory(d->physical,d->bytes));
 }
 
+#ifdef LAB_HDR63
+#include "hdr63.inc"
+#elif defined(LAB_VIDEO46)
+int main(void)
+{
+    display d={.video=-1};
+    LOG("build=46 VideoOut 3840x2160 PQ token=%llx\n",(unsigned long long)VIDEO46_PQ);
+    int ok=open_display(&d,2);
+    if (ok) {
+        LOG("registered buffers=2 stride=%u\n",STRIDE);
+        ok=output_range(d.video,"registered")==2;
+    }
+    for (unsigned slot=0;ok && slot<2;slot++) {
+        uint32_t *p=(uint32_t *)((char *)d.base+slot*STRIDE);
+        video46_fill(p,slot);
+        for (unsigned i=0;i<VIDEO46_WORDS;i+=16)
+            __asm__ volatile("clflushopt %0" : "+m"(p[i]) : : "memory");
+        __asm__ volatile("sfence" ::: "memory");
+        ok=flip(&d,slot,4601+slot,NULL,NULL);
+        if (ok) {
+            LOG("shown slot=%u tag=%u\n",slot,4601+slot);
+            sceKernelUsleep(8000000);
+            ok=output_range(d.video,slot?"second":"first")==2;
+        }
+    }
+    if (!close_display(&d)) ok=0;
+    else if (ok) LOG("blank=confirmed released=1\n");
+    LOG("%s requesting shell exit\n",ok?"COMPLETE":"FAIL");
+    sceSystemServiceLoadExec("exit",NULL);
+    for (;;) sceKernelUsleep(250000);
+}
+#else
 #ifdef LAB_ADAPTIVE11
 #include "adaptive.h"
 #endif
@@ -133,6 +198,9 @@ typedef struct {
     lab_recovery recovery;
     uint64_t last_real;
     unsigned real_late,direct_count;
+#elif defined(LAB_LOAD49)
+    uint64_t last_real;
+    unsigned real_late;
 #endif
 #ifdef LAB_ADAPTIVE11
     lab_pacer pacer;
@@ -153,6 +221,15 @@ typedef struct {
     visual33_stats visual;
 #endif
     uint32_t mid_time[LAB_PAIRS];
+#ifdef LAB_AGC_V2
+    uint32_t stages[AGC_STEPS+1][LAB_PAIRS];
+    unsigned samples;
+#ifdef LAB_AGC_V3
+    uint32_t ticks[LAB_PAIRS];
+    unsigned valid_ticks,dispatches,barriers,flushes,words;
+    uint64_t tick_sum,submit_us;
+#endif
+#endif
 #endif
     uint64_t start, previous;
 } metrics;
@@ -213,7 +290,11 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
     lab_profile profile={.automatic=phases[phase].automatic,.recovery=&m->recovery,.pacer=&m->pacer};
 #endif
 #else
+#ifdef LAB_CONT52
+    int after_mid=0;
+#else
     unsigned enabled=s->mode!=DIRECT;
+#endif
 #endif
     unsigned n=s->mode==DIRECT?LAB_PAIRS:LAB_SAMPLES;
 #ifdef LAB_BENCH9
@@ -281,7 +362,12 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         }
         if (!lab_recovery_plan(s,m->counts[REAL],m->recovery.direct,after_mid)) return 0;
 #else
+#ifdef LAB_CONT52
+        s->mode=stream52.active?PACED:DIRECT;
+        if (!lab_recovery_plan(s,m->counts[REAL],!stream52.active,after_mid)) return 0;
+#else
         if (!lab_plan(s,enabled)) return 0;
+#endif
 #endif
         lab_frame f=s->pending;
         if (!producer_wait(p,f.a) || !producer_wait(p,f.b)) {
@@ -361,7 +447,28 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (i && !after_mid) producer_release(p,f.b-1);
 #endif
 #else
+#ifdef LAB_CONT52
+        /* Keep B alive across DIRECT so the next pair can resume X2. */
+        if (i && !after_mid) producer_release(p,f.b-1);
+#else
         if (s->mode==DIRECT || f.kind!=REAL) producer_release(p,f.a);
+#endif
+#endif
+#ifdef LAB_RECOVER54
+        /* In the last few stable direct pairs, start the producer as soon
+         * as its old slot retires. Pace it from the previous real flip. */
+        unsigned prime_offset=0;
+        if (STREAM_LAB>=54 && i && s->mode==DIRECT && p->gated &&
+            f.b<phases[phase].pairs) {
+#ifdef LAB_GUARD61
+            prime_offset=lab_prime61_offset(p->render[f.b],stream52.recovery.stable_pairs);
+#else
+            if (stream52.recovery.stable_pairs>=LAB_DIRECT_RECOVERY54-LAB_PRIME54)
+                prime_offset=7000;
+#endif
+        }
+        int ahead=prime_offset!=0;
+        if (ahead) __atomic_store_n(&p->due[f.b+1],m->previous+prime_offset,__ATOMIC_RELEASE);
 #endif
         lab_overlay(out,s);
         __asm__ volatile("mfence" ::: "memory");
@@ -394,6 +501,25 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
         if (!handoff_queue(&d->ownership,f.slot,f.tag) ||
             !flip(d,(int)f.slot,f.tag,&shown,&m->fallback) ||
             !handoff_confirm(&d->ownership,f.tag) || !lab_confirm(s,f.tag)) return 0;
+#ifdef LAB_AGC_V2
+        if (f.kind==MID) {
+            if (m->samples>=LAB_PAIRS) return 0;
+            m->stages[AGC_STEPS][m->samples]=(uint32_t)(sceKernelGetProcessTime()-submit);
+            for (unsigned j=0;j<AGC_STEPS;j++) m->stages[j][m->samples]=agc_time.us[j];
+#ifdef LAB_AGC_V3
+            if (agc_time.gpu_ticks && agc_time.gpu_ticks<=UINT32_MAX) {
+                m->ticks[m->valid_ticks++]=(uint32_t)agc_time.gpu_ticks;
+                m->tick_sum+=agc_time.gpu_ticks;
+                m->submit_us+=agc_time.us[AGC_SEND]+agc_time.us[AGC_WAIT];
+            }
+            m->dispatches+=agc_time.dispatches;
+            m->barriers+=agc_time.barriers;
+            m->flushes+=agc_time.flushes;
+            m->words+=agc_time.words;
+#endif
+            ++m->samples;
+        }
+#endif
         if (d->ownership.displayed!=f.slot || d->ownership.slot[f.slot]!=HANDOFF_DISPLAYED)
             return 0;
         if (previous<d->ownership.count) {
@@ -432,6 +558,8 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #else
         if (p->gated && f.b<phases[phase].pairs && (!i || m->recovery.direct || f.kind==MID)) {
 #endif
+#elif defined(LAB_RECOVER54)
+        if (!ahead && p->gated && f.b<phases[phase].pairs && (!i || s->mode==DIRECT || f.kind==MID)) {
 #elif defined(LAB_BENCH9)
         if (p->gated && f.b<phases[phase].pairs && (!i || s->mode==DIRECT || f.kind!=REAL)) {
 #else
@@ -511,7 +639,7 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
 #ifdef LAB_MULTI26
             if (part==1) m->source[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
 #else
-            if (f.kind==MID) m->source[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
+            if (f.kind==MID || s->mode==DIRECT) m->source[f.b-1]=(uint32_t)(shown-p->produced[f.b]);
 #endif
 #endif
 #ifdef LAB_RECOVERY13
@@ -530,6 +658,23 @@ static int run(display *d,lab_session *s,int pad,unsigned *held,producer *p,metr
             ++m->counts[f.kind];
         }
         m->previous=shown;
+#ifdef LAB_LOAD49
+#ifdef LAB_CONT52
+        after_mid=f.kind==MID;
+        if (i && !after_mid) {
+            unsigned mid=stream52.active?m->mid_time[m->counts[MID]-1]:0;
+            if (d->pending || !observe52(STREAM_LAB,f.b,p->render[f.b],mid,
+                                        (unsigned)(shown-m->last_real))) return 0;
+        }
+#endif
+        if (!i || f.kind==REAL) {
+            if (i && shown-m->last_real>41708) ++m->real_late;
+            m->last_real=shown;
+#ifdef LAB_CONT52
+            if (f.b==phases[phase].pairs) { s->mode=PACED; return 1; }
+#endif
+        }
+#endif
 #ifdef LAB_RECOVERY13
         after_mid=f.kind==MID;
         if (!after_mid) {
@@ -560,6 +705,11 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
     unsigned selected=33,rate=60;
     const unsigned budget=13500;
 #endif
+#if defined(LAB_AUTO51) && !defined(LAB_CONT52)
+    lab_auto51 policy={0};
+    unsigned active=2160,resident=2160;
+    uint64_t last_shown=0;
+#endif
     for (phase=0;phase<sizeof phases/sizeof phases[0];phase++) {
         unsigned scene=0,mode=phases[phase].mode;
 #ifdef LAB_GPU19
@@ -573,7 +723,23 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         if (rate!=fps && !checked("cadence",sceVideoOutSetFlipRate(d->video,fps==30))) return 0;
         rate=fps;
 #elif defined(LAB_FLOW14)
+#ifdef LAB_CONT52
+        memset(&stream52,0,sizeof stream52);
+        stream52.active=2160;
+        if (d->pending || !ngp_flow(stream52.active)) return 0;
+#elif defined(LAB_AUTO51)
+        mode=active?PACED:DIRECT;
+        uint64_t setup=sceKernelGetProcessTime();
+        if (d->pending || (active && !ngp_flow(active))) return 0;
+        if (active) resident=active;
+        unsigned switch_us=(unsigned)(sceKernelGetProcessTime()-setup);
+        LOG("extent phase=%u width=%u height=%u\n",phase,resident*16/9,resident);
+#elif defined(LAB_GRAPH50)
+        if (!ngp_flow(phases[phase].height)) { LOG("graph switch failed phase=%u\n",phase); return 0; }
+        LOG("extent phase=%u width=%u height=%u\n",phase,phases[phase].height*16/9,phases[phase].height);
+#else
         if (!ngp_flow(phases[phase].flow)) { LOG("graph switch failed phase=%u\n",phase); return 0; }
+#endif
 #endif
 #ifdef LAB_CAPTURE23
         unsigned lab=phase<3?21:phase<7?22:23;
@@ -590,6 +756,9 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
 #endif
 #ifdef LAB_REPLAY32
         if (!replay_load(phase)) { LOG("replay load failed phase=%u\n",phase); return 0; }
+#endif
+#ifdef LAB_LOAD49
+        if (!bridge_target49(phases[phase].target)) return 0;
 #endif
         if (!bridge_phase(phases[phase].pairs,phases[phase].repeat)) return 0;
 #ifdef LAB_QUALITY15
@@ -642,7 +811,45 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
         }
 #endif
 #endif
+#ifdef LAB_CONT52
+        if (m.counts[REAL]!=phases[phase].pairs || m.counts[MID]!=m.samples) return 0;
+        report52(STREAM_LAB);
+#endif
         summary(&m,&s,s.shown-1,&p);
+#if defined(LAB_AUTO51) && !defined(LAB_CONT52)
+        unsigned pairs=phases[phase].pairs;
+        unsigned observed=p.render[(pairs*95+99)/100];
+        unsigned next=lab_auto51_update(&policy,observed,m.real_late,pairs);
+        LOG("auto phase=%u active=%u next=%u stable=%u switch_us=%u gap_us=%llu\n",
+            phase,active,next,policy.stable_windows,switch_us,
+            (unsigned long long)(last_shown?m.start-last_shown:0));
+        last_shown=m.previous;
+        active=next;
+#endif
+#ifdef LAB_AGC_V2
+#ifndef LAB_CONT52
+        if (m.samples!=(mode==DIRECT?0:phases[phase].pairs)) return 0;
+#endif
+        for (unsigned pct=50;pct<=95;pct+=45) {
+            unsigned t[AGC_STEPS+1];
+            for (unsigned j=0;j<=AGC_STEPS;j++)
+                t[j]=lab_percentile(m.stages[j],m.samples,pct);
+            LOG("stages phase=%u pct=%u n=%u prep=%u input=%u record=%u cache=%u send=%u wait=%u finish=%u output=%u flip=%u\n",
+                phase,pct,m.samples,t[VK_PREP],t[VK_IN],t[AGC_RECORD],t[AGC_CACHE],t[AGC_SEND],
+                t[AGC_WAIT],t[VK_FINISH],t[VK_OUT],t[AGC_STEPS]);
+        }
+#ifdef LAB_AGC_V3
+        unsigned ticks50=lab_percentile(m.ticks,m.valid_ticks,50);
+        unsigned ticks95=lab_percentile(m.ticks,m.valid_ticks,95);
+        LOG("gpu phase=%u valid=%u ticks50=%u ticks95=%u ticks_sum=%llu submit_us=%llu dispatches=%u barriers=%u flushes=%u words=%u\n",
+            phase,m.valid_ticks,ticks50,ticks95,(unsigned long long)m.tick_sum,
+            (unsigned long long)m.submit_us,m.dispatches,m.barriers,m.flushes,m.words);
+#if defined(LAB_LOAD49) && !defined(LAB_CONT52)
+        LOG("load phase=%u target=%u rounds=%u real_late=%u\n",phase,phases[phase].target,
+            bridge_load49_rounds(),m.real_late);
+#endif
+#endif
+#endif
 #ifdef LAB_MULTI26
         unsigned x=phases[phase].factor,count=phases[phase].pairs;
         if (m.counts[REAL]!=count || m.counts[MID]!=count*(x-1)) return 0;
@@ -692,8 +899,22 @@ static int compare_modes(display *d,unsigned n,int pad,unsigned *held)
     return 1;
 }
 
+#ifdef LAB_INIT59
+#include "native_graph/init59.h"
+#endif
 int main(void)
 {
+#ifdef LAB_INIT59
+    LOG("build=59 standalone AGC synthetic probe\n");
+    int32_t probe_result=lab_init59_run();
+    LOG("init59 status=%d\n",probe_result);
+    LOG("%s requesting shell exit\n",probe_result?"FAIL":"COMPLETE");
+    sceSystemServiceLoadExec("exit",NULL);
+    for (;;) sceKernelUsleep(250000);
+#endif
+#ifdef LAB_HDR_EXPERIMENT
+    LOG("synthetic linear RGB 0..7.5, FP16 H=1, 4K graph, 1080p SDR output\n");
+#endif
 #ifdef LAB_LIVE41
     LOG("build=41 SPONZA LSFG 4.0 dual Vulkan live OGM X2\n");
 #elif defined(LAB_OGM40)
@@ -729,9 +950,65 @@ int main(void)
 #elif defined(LAB_INTEGRATED16)
     LOG("build=16 HANGAR RT LSFG 4.0 dual Vulkan integrated\n");
 #elif defined(LAB_QUALITY15)
+#ifdef LAB_AGC_V3
+#ifdef LAB_GRAPH50
+#ifdef LAB_NATIVE56
+    LOG("build=55 HANGAR RT LSFG 4.0 native AGC quality\n");
+#else
+    LOG("build=50 HANGAR RT LSFG 4.0 Vulkan+AGC3 quality\n");
+#endif
+#else
+    LOG("build=15 HANGAR RT LSFG 4.0 Vulkan+AGC3 quality\n");
+#endif
+    LOG("variant tiled=0 barriers=1\n");
+#else
     LOG("build=15 HANGAR RT LSFG 4.0 dual Vulkan quality\n");
+#endif
 #elif defined(LAB_FLOW14)
+#ifdef LAB_AGC_V3
+#ifdef LAB_LOAD49
+#ifdef LAB_GRAPH50
+#ifdef LAB_CONT52
+#ifdef LAB_NATIVE56
+    LOG("build=%u HANGAR RT LSFG 4.0 native AGC presenter\n",STREAM_LAB);
+#elif defined(LAB_SOLO54)
+    LOG("build=54 HANGAR RT LSFG 4.0 Vulkan+AGC3 solo\n");
+#elif defined(LAB_RECOVER54)
+    LOG("build=54 HANGAR RT LSFG 4.0 Vulkan+AGC3 recovery\n");
+#else
+    LOG("build=52 HANGAR RT LSFG 4.0 Vulkan+AGC3 continuous\n");
+#endif
+#elif defined(LAB_AUTO51)
+    LOG("build=51 HANGAR RT LSFG 4.0 Vulkan+AGC3 auto\n");
+#else
+    LOG("build=50 HANGAR RT LSFG 4.0 Vulkan+AGC3 load\n");
+#endif
+#else
+    LOG("build=49 HANGAR RT LSFG 4.0 Vulkan+AGC3 load\n");
+#endif
+#elif defined(LAB_GRAPH50)
+    LOG("build=50 HANGAR RT LSFG 4.0 Vulkan+AGC3 timing\n");
+#else
+    LOG("build=14 HANGAR RT LSFG 4.0 Vulkan+AGC3 flow\n");
+#endif
+#ifdef LAB_AGC_TILED
+    const unsigned tiled=1;
+#else
+    const unsigned tiled=0;
+#endif
+#ifdef LAB_AGC_BARRIERS
+    const unsigned barriers=1;
+#else
+    const unsigned barriers=0;
+#endif
+    LOG("variant tiled=%u barriers=%u\n",tiled,barriers);
+#elif defined(LAB_AGC_V2)
+    LOG("build=14 HANGAR RT LSFG 4.0 Vulkan+AGC2 flow\n");
+#elif defined(LAB_AGC14)
+    LOG("build=14 HANGAR RT LSFG 4.0 Vulkan+AGC flow\n");
+#else
     LOG("build=14 HANGAR RT LSFG 4.0 dual Vulkan flow\n");
+#endif
 #elif defined(LAB_RECOVERY13)
     LOG("build=13 HANGAR RT LSFG 4.0 dual Vulkan recovery\n");
 #elif defined(LAB_GUARD12)
@@ -791,9 +1068,17 @@ int main(void)
 #elif defined(LAB_INTEGRATED16)
     LOG("surface=16 route=%d distinct_devices=%d\n",route,route==16);
 #elif defined(LAB_QUALITY15)
+#ifdef LAB_NATIVE56
+    LOG("surface=55 route=%d presenter=AGC\n",route);
+#else
     LOG("surface=15 route=%d distinct_devices=%d\n",route,route==15);
+#endif
 #elif defined(LAB_FLOW14)
+#ifdef LAB_NATIVE56
+    LOG("surface=56 route=%d presenter=AGC\n",route);
+#else
     LOG("surface=14 route=%d distinct_devices=%d\n",route,route==14);
+#endif
 #elif defined(LAB_RECOVERY13)
     LOG("surface=13 route=%d distinct_devices=%d\n",route,route==13);
 #elif defined(LAB_GUARD12)
@@ -820,7 +1105,11 @@ int main(void)
 #ifdef LAB_IMPORT6
     if (route>0) {
         int rc=gpu_import_history(bridge_pages(),BR_STRIDE);
+#ifdef LAB_NATIVE56
+        LOG("route=%d input=shared import_error_line=%d\n",route,rc);
+#else
         LOG("route=%d input=%s import_error_line=%d\n",route,rc?"copy":"import",rc);
+#endif
 #ifdef LAB_GPU7
         if (rc) result=0;
 #endif
@@ -833,6 +1122,9 @@ int main(void)
         result=0;
         if (open_display(&d,n)) {
             error=gpu_attach(d.base,STRIDE,n);
+#ifdef LAB_NATIVE56
+            if (error<0) { LOG("unresolved AGC conversion, retaining mappings\n"); goto leave; }
+#endif
             if (error) LOG("GPU attach line=%d\n",error);
             else result=compare_modes(&d,n,pad,&held);
             if (result==-2 || d.pending) {
@@ -860,3 +1152,4 @@ leave:
     sceSystemServiceLoadExec("exit",NULL);
     for (;;) sceKernelUsleep(250000);
 }
+#endif

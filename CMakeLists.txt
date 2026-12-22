@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(OpenFramePS5 VERSION 0.1.1 LANGUAGES C)
+project(OpenFramePS5 VERSION 0.2.0 LANGUAGES C)
 
 add_library(openframe STATIC src/plan.c src/fsr31.c src/validate.c)
 add_library(OpenFrame::openframe ALIAS openframe)
@@ -25,6 +25,12 @@ if(PROJECT_IS_TOP_LEVEL)
     target_compile_features(openframe_minimal PRIVATE c_std_99)
 
     if(BUILD_TESTING)
+        # Independent mock backend. The MIT library does not link the AGC SDK.
+        add_executable(openframe_agc_contract sdk/test_agc.c sdk/agc.c sdk/example.c)
+        target_compile_features(openframe_agc_contract PRIVATE c_std_99)
+        target_include_directories(openframe_agc_contract PRIVATE sdk/include games/present/native_graph)
+        target_compile_definitions(openframe_agc_contract PRIVATE LAB_SDK72)
+        add_test(NAME agc_contract COMMAND openframe_agc_contract)
         add_executable(openframe_tests tests/test_plan.c)
         target_link_libraries(openframe_tests PRIVATE OpenFrame::openframe)
         target_compile_features(openframe_tests PRIVATE c_std_99)

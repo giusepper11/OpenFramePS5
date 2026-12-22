@@ -17,6 +17,9 @@ static PFN_vkCmdCopyBufferToImage upload40;
 #include "lab_blend.h"
 #ifdef LAB_NGP
 #include "ngp.h"
+#ifdef LAB_AGC_V2
+#include "native_graph/timing.h"
+#endif
 #if defined(LAB_CAPTURE23) || defined(LAB_DISPLAY25)
 #include <openframe/generation_vulkan.h>
 #endif
@@ -160,7 +163,14 @@ uint64_t gpu_seeded(void) { return interpolation.seeded; }
 #if defined(LAB_DUAL7) && !defined(BR_PRODUCER)
 const void *viewer_device_handle(void) { return gpu.c.device; }
 #ifdef LAB_BENCH9
-uint64_t graph_bytes(void) { return gpu.c.allocated-gpu.stats.allocation_bytes; }
+uint64_t graph_bytes(void)
+{
+    uint64_t bytes=gpu.c.allocated-gpu.stats.allocation_bytes;
+#ifdef LAB_AGC14
+    bytes+=agc_bytes();
+#endif
+    return bytes;
+}
 uint64_t probe_bytes(void) { return gpu.stats.allocation_bytes; }
 #endif
 #endif
@@ -179,7 +189,25 @@ void gpu_probe_info(struct gpu_probe *info)
 
 #define BUFFER(i) {i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,NULL}
 static const VkDescriptorSetLayoutBinding bindings[]={BUFFER(0),BUFFER(1),BUFFER(2)};
-enum { BYTES=LAB_WORDS*4 };
+#ifdef LAB_HDR63
+#include "lab_scene63.h"
+enum { BYTES=3840*2160*4, SCANOUT_BYTES=30*17*65536 };
+static const uint32_t hdr_sizes[]={BYTES,4};
+static const struct shader hdr_scene={"scene63",lab_scene63,sizeof lab_scene63,bindings,2,
+                                      {8,8,1},NULL,hdr_sizes};
+void gpu_memory63(uint64_t bytes[4])
+{
+    bytes[1]=gpu.history[0].allocation_bytes+gpu.history[1].allocation_bytes;
+    bytes[2]=gpu.stats.allocation_bytes+gpu.clock.allocation_bytes;
+#ifdef LAB_HOST
+    bytes[2]+=ngp_readback63();
+#endif
+    bytes[0]=gpu.c.allocated-bytes[1]-bytes[2];
+    bytes[3]=gpu.c.peak;
+}
+#else
+enum { BYTES=LAB_WORDS*4, SCANOUT_BYTES=BYTES };
+#endif
 #if defined(LAB_DISPLAY25) && defined(BR_PRODUCER)
 #include "lab_resize.h"
 static struct radv_resource compact_source;
@@ -190,7 +218,7 @@ static const struct shader resize_pass={"resize",lab_resize,sizeof lab_resize,bi
 #endif
 #ifdef LAB_NGP
 static const VkDescriptorSetLayoutBinding probe[]={BUFFER(0),BUFFER(1),BUFFER(2),BUFFER(3)};
-static const uint32_t probe_sizes[]={BYTES,BYTES,BYTES,12};
+static const uint32_t probe_sizes[]={BYTES,BYTES,SCANOUT_BYTES,12};
 static const struct shader summary={"summary",lab_summary,sizeof lab_summary,probe,4,{1,1,1},NULL,probe_sizes};
 const uint32_t *gpu_summary(void) { return gpu.report; }
 #ifdef LAB_UHD31
@@ -248,7 +276,7 @@ static int fixture_pair(VkCommandBuffer cmd,struct final_surface pair[2])
 }
 #endif
 #endif
-static const uint32_t sizes[]={BYTES,BYTES,BYTES};
+static const uint32_t sizes[]={BYTES,BYTES,SCANOUT_BYTES};
 #if defined(LAB_X2_28) && defined(LAB_NGP)
 #include "lab_occlusion.h"
 #include "lab_reveal.h"
@@ -279,7 +307,7 @@ static const struct shader sources[SCENES]={
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 #define OK(call) CHECK((call)==VK_SUCCESS)
 
-#if defined(LAB_VIEWER) && (!defined(LAB_RENDERER8) || defined(BR_PRODUCER))
+#if defined(LAB_VIEWER) && !defined(LAB_HDR63) && (!defined(LAB_RENDERER8) || defined(BR_PRODUCER))
 #define LAB_BORROW_DEVICE
 #endif
 
@@ -331,6 +359,10 @@ int gpu_open(void)
     const char *extension=VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME;
     VkDeviceCreateInfo dc={.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,.queueCreateInfoCount=1,
         .pQueueCreateInfos=&qc,.enabledExtensionCount=1,.ppEnabledExtensionNames=&extension};
+#ifdef LAB_HDR63
+    VkPhysicalDeviceFeatures features={.shaderStorageImageExtendedFormats=VK_TRUE};
+    dc.pEnabledFeatures=&features;
+#endif
     VkDevice device;
     OK(CreateDevice(physical,&dc,NULL,&device));
     c->device=device;
@@ -421,6 +453,10 @@ int gpu_open(void)
     OK(gpu.MapMemory(device,gpu.stats.memory,0,VK_WHOLE_SIZE,0,&report));
     gpu.report=report;
     OK(radv_compile(c,&summary,&gpu.summary));
+#ifdef LAB_HDR63
+    OK(radv_allocate(c,&gpu.clock,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,VK_FORMAT_UNDEFINED,(VkExtent3D){0},4));
+    OK(radv_compile(c,&hdr_scene,gpu.scene));
+#endif
 #ifdef LAB_UHD31
 #ifdef LAB_OGM40
     adapter40=(ogm_adapter){device,GET(CmdCopyImageToBuffer),gpu.CmdPipelineBarrier};
@@ -498,7 +534,7 @@ failed:
 
 int gpu_attach(void *base,unsigned stride,unsigned count)
 {
-    CHECK(base && stride>=BYTES && count>=2 && count<=4 && !gpu.count);
+    CHECK(base && stride>=SCANOUT_BYTES && count>=2 && count<=4 && !gpu.count);
     for (unsigned i=0;i<count;i++)
         CHECK(radv_import_slot(&gpu.c,gpu.outputs+i,(char *)base+i*stride,stride,
                                gpu.GetMemoryHostPointerPropertiesEXT));
@@ -556,6 +592,30 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (direct) {
         const struct final_surface *a=&gpu.final[(id-1)%2],*b=&gpu.final[id%2];
         CHECK(a->sequence==id-1 && b->sequence==id);
+#ifdef LAB_AGC14
+        CHECK(agc_prepare(cmd,a,b));
+        VkMemoryBarrier exported={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT,.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT};
+        gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&exported,0,NULL,0,NULL);
+        OK(gpu.EndCommandBuffer(cmd));
+#ifdef LAB_AGC_V2
+        agc_mark(VK_PREP);
+#endif
+        int prior=submit_and_wait(cmd,st);
+        if (prior) return prior;
+#ifdef LAB_AGC_V2
+        agc_mark(VK_IN);
+#endif
+        int generated=agc_generate(a,b);
+        if (generated) return generated;
+        OK(gpu.ResetCommandBuffer(cmd,0));
+        OK(gpu.BeginCommandBuffer(cmd,&begin));
+        VkMemoryBarrier imported={.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT,.dstAccessMask=VK_ACCESS_SHADER_READ_BIT};
+        gpu.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&imported,0,NULL,0,NULL);
+#endif
 #ifdef LAB_UHD31
         struct final_surface pair[]={*a,*b};
         CHECK(fixture_pair(cmd,pair));
@@ -598,8 +658,13 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
     if (!direct) {
         gpu.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pass->pipeline);
         gpu.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pass->layout,0,1,&pass->set,0,NULL);
+#ifdef LAB_HDR63
+        if (source) gpu.CmdDispatch(cmd,480,270,1);
+        else gpu.CmdDispatch(cmd,3840*2160/128,1,1);
+#else
         if (source) gpu.CmdDispatch(cmd,LAB_W/8,9*128/8,1);
         else gpu.CmdDispatch(cmd,LAB_WORDS/128,1,1);
+#endif
     }
 #ifdef LAB_NGP
     if (!source) {
@@ -635,6 +700,9 @@ static int dispatch(stream *st,struct radv_pass *pass,const struct radv_resource
         VK_PIPELINE_STAGE_HOST_BIT|(source?VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT:0),
         0,1,&visible,0,NULL,0,NULL);
     OK(gpu.EndCommandBuffer(cmd));
+#if defined(LAB_AGC_V2) && defined(LAB_NGP)
+    if (direct) agc_mark(VK_FINISH);
+#endif
     int rc=submit_and_wait(cmd,st);
 #ifdef LAB_NGP
     if (!rc && !source) {
@@ -657,6 +725,13 @@ int gpu_source(unsigned scene,unsigned id)
     struct final_surface *s=&gpu.final[id%2];
     s->ready=0;
     if (!id) ++gpu.session;
+#ifdef LAB_HDR63
+    const struct radv_resource views[]={gpu.history[id%2],gpu.clock};
+    int result=dispatch(&gpu.producer,gpu.scene,views,id);
+    if (!result) *s=(struct final_surface){gpu.c.device,&gpu.history[id%2],gpu.session,id,
+        3840,2160,3840*4,VK_FORMAT_A2R10G10B10_UNORM_PACK32,1};
+    return result;
+#else
 #endif
 #if defined(LAB_BRIDGE) && !defined(BR_PRODUCER)
     if (bridge_mode()) {
@@ -714,6 +789,7 @@ int gpu_source(unsigned scene,unsigned id)
 #endif
     return rc;
 #endif
+#endif
 #else
     const struct radv_resource resources[]={gpu.history[id%2],gpu.clock};
     return dispatch(&gpu.producer,gpu.scene+scene,resources,id);
@@ -740,7 +816,13 @@ int gpu_render(const lab_frame *f)
     const struct radv_resource resources[]={gpu.history[a],gpu.history[b],gpu.outputs[f->slot]};
 #ifdef LAB_NGP
     if (f->kind==MID) {
+#ifdef LAB_AGC_V2
+        agc_time=(struct agc_sample){.start=sceKernelGetProcessTime()};
+#endif
         int rc=dispatch(&gpu.presenter,&gpu.pass,resources,f->b);
+#ifdef LAB_AGC_V2
+        agc_mark(VK_OUT);
+#endif
 #ifdef LAB_GEN20
         if (!of_generation_finish(&generation,!rc) && !rc) rc=__LINE__;
 #elif defined(LAB_GPU19)

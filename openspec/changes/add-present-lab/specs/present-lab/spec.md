@@ -361,3 +361,122 @@ replays with a single seed per replay and no Direct transitions.
 - **WHEN** a window ends
 - **THEN** the viewer reports the first run of ten pairs with both intervals at most 25025 microseconds or zero if absent
 - **AND** analysis checks all 120 intervals per window and reconciles durations with the complete replay
+
+### Requirement: UHD HDR Vulkan diagnostic
+The optional Lab 63 profile SHALL generate X2 midpoints with the verified Flow 33 FP16 graph using native 3840×2160 PQ endpoints and scanout.
+
+#### Scenario: Synthetic HDR scene
+- **WHEN** two consecutive full-range BT.2020 PQ frames arrive in packed A2R10G10B10
+- **THEN** the viewer decodes them to linear FP16 and encodes the generated frame to tiled 10-bit PQ at unchanged resolution
+- **AND** the host checks neutral and colored reference patches and compares all visible midpoint pixels against linear storage
+
+#### Scenario: Missing HDR or failed presentation
+- **WHEN** the initial output status is unknown or lacks HDR
+- **THEN** the diagnostic skips presentation without switching system settings
+- **AND** a pending flip prevents release of the display mapping
+
+#### Scenario: Memory accounting
+- **WHEN** the graph and both display buffers are ready
+- **THEN** the diagnostic reports graph, source history, auxiliary and display bytes separately
+- **AND** the tracked peak includes imported scanout memory exactly once
+
+### Requirement: Standalone AGC UHD HDR comparison
+The optional Lab 64 diagnostic SHALL use native AGC without linking Vulkan or RADV and preserve the Lab 63 workload and measurement boundaries.
+
+#### Scenario: Native Flow 33 presentation
+- **WHEN** the verified 3840×2160 Flow 33 FP16 pack and HDR display are available
+- **THEN** the diagnostic renders the same synthetic PQ scene, converts endpoints to linear FP16 and presents alternating real and generated PQ frames
+- **AND** it checks the same reference colors, confirms retirement and reports rounded graph, history, command and display allocations
+
+#### Scenario: Comparing captures
+- **WHEN** Lab 63 and Lab 64 captures are analyzed
+- **THEN** the comparison requires complete HDR status samples, 120 distinct midpoints, 239 intervals, no timestamp fallback, confirmed blank and consistent byte counts
+- **AND** sampled real and midpoint signatures are reported separately from elapsed times
+
+### Requirement: Compact native UHD HDR diagnostic
+The optional Lab 65 profile SHALL retain two linear FP16 source surfaces and keep total tracked allocations including both display slots within 256 MiB.
+
+#### Scenario: Reusing source and scanout storage
+- **WHEN** the real flip retires the midpoint display slot
+- **THEN** the two disjoint write-only graph roles may use the retired slot and the final pass shall store packed 10-bit PQ directly
+- **AND** source history uses the two graph endpoints without a second packed allocation
+
+#### Scenario: Full-frame verification
+- **WHEN** capture mode completes the timed sequence
+- **THEN** the last real and generated frames are saved privately outside the measured interval
+- **AND** comparison covers all visible pixels in both frames and excludes tile padding
+
+#### Scenario: Synthetic producer pressure
+- **WHEN** the stress profile runs without capture
+- **THEN** each of three sequences runs 120 pairs with one, four or eight serialized source passes per new endpoint
+- **AND** measurements report producer, real and midpoint costs and their combined elapsed work excluding flips
+
+### Requirement: Independent synchronous AGC runtime
+The private Lab 66 C99 archive SHALL accept caller-owned UHD linear RGBA16F endpoints and a retired tiled PQ10 output without renderer, Vulkan or VideoOut dependencies.
+
+#### Scenario: Borrowed frame pair
+- **WHEN** the caller submits consecutive, GPU-ready endpoints from one session and a disjoint retired output
+- **THEN** the runtime seeds once per sequence and records the supplied GPU addresses directly without allocating or copying endpoint or display surfaces
+- **AND** a successful return permits the caller to present the output and retire the older endpoint
+
+#### Scenario: Invalid or uncertain ownership
+- **WHEN** an input is unready, a range is undersized or overlaps, the sequence breaks or the output has not retired
+- **THEN** the runtime rejects the pair before submission
+- **AND** uncertain completion after submission prevents resource release or reuse until process teardown
+
+#### Scenario: Lab 67 lifecycle and memory
+- **WHEN** the cooperating renderer exercises a rejected budget, reopens the runtime and presents the Lab 65 sequence
+- **THEN** the diagnostic reports runtime-owned allocations, renderer resources, borrowed inputs and display memory separately
+- **AND** non-display tracked allocations including the inputs and renderer must remain below 192 MiB
+- **AND** each phase must have one seed, 120 completed pairs and confirmed release at shutdown
+
+### Requirement: Live UHD HDR scene interoperability
+Lab 68 SHALL feed the independent AGC runtime with live 3840×2160 linear BT.2020 FP16 frames from the Hangar RT and Sponza renderers.
+
+#### Scenario: Producer ownership
+- **WHEN** a renderer transfers its final color to an alternating imported endpoint
+- **THEN** only successful queue completion permits the AGC consumer to read that endpoint
+- **AND** a recording failure prevents submission and uncertain queue completion prevents reuse or release
+
+#### Scenario: Console measurements
+- **WHEN** the viewer presents 120 real and midpoint pairs
+- **THEN** it reports source time including transfer, midpoint time, confirmed flip intervals and sampled PQ values
+- **AND** it separates scene allocations from runtime, shared endpoints, conversion and display allocations without double counting imports
+
+### Requirement: Asynchronous direct scene input
+Lab 69 SHALL render Hangar RT and Sponza directly into the two imported UHD FP16 endpoints and overlap the next source submission with real-frame presentation.
+
+#### Scenario: Shared render target
+- **WHEN** the driver exposes linear color attachments with zero offset and a 30720-byte row pitch
+- **THEN** each render pass writes the alternating endpoint consumed by AGC without an image-to-buffer transfer
+- **AND** incompatible layouts fail initialization before frame submission
+
+#### Scenario: Delayed or failed completion
+- **WHEN** the next endpoint is in flight
+- **THEN** the presenter rejects a second producer submission and keeps the slot unavailable until its fence succeeds
+- **AND** an uncertain submission or wait prevents recycling the memory
+
+#### Scenario: Hardware comparison
+- **WHEN** a run presents 120 pairs
+- **THEN** it reports confirmed flip intervals, observed source completion, residual fence wait and live allocations for comparison to Lab 68
+
+### Requirement: Standalone AGC SDK
+The optional GPL C99 SDK SHALL expose a versioned public header and a separately built static library without Vulkan, viewer or VideoOut dependencies.
+
+#### Scenario: External memory and frame ownership
+- **WHEN** the caller initializes ABI 1 with a budget and paired allocation callbacks
+- **THEN** the runtime validates the budget before allocating, rejects overlapping or incompatible surface ranges and releases each acquired allocation on clean shutdown
+- **AND** successful X2 generation retains the newer endpoint for the next pair
+
+#### Scenario: Supported native layouts
+- **WHEN** the caller supplies two ready UHD BT.2020 FP16 images with matching linear or uncompressed 64 KiB R_X layout and a retired tiled PQ10 output
+- **THEN** the runtime consumes their addresses directly and generates a midpoint without a staging copy
+
+#### Scenario: Bypass and recovery
+- **WHEN** the caller disables generation, changes to SDR or a different resolution, loses an input or reports a busy output
+- **THEN** the API can bypass generation and the caller presents real frames while rebuilding history
+- **AND** uncertain GPU completion prevents reuse and shutdown
+
+#### Scenario: Independent clients
+- **WHEN** Hangar RT and Sponza use the public API in a sustained run
+- **THEN** they check resource accounting, reset history between windows and report sampled output signatures, confirmed flips and release status

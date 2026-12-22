@@ -14,6 +14,13 @@ echo 'Host platform simulation: GPU results and flip confirmations are faked.'
 export NATIVE_FG_EVIDENCE="$out/evidence.ppm"
 "$out/test-hardware"
 test -s "$NATIVE_FG_EVIDENCE"
+if [[ -n ${OF_HDR_PACKS:-} ]]; then
+    status=0
+    NATIVE_MOCK_FAIL=format NGP_PACK="$OF_HDR_PACKS/33/lsfg4-fp16.ngp" \
+        "$out/test-hardware" > "$out/format.log" || status=$?
+    [[ $status == 1 ]]
+    grep -Fq 'FAIL stage=validate graph' "$out/format.log"
+fi
 if NATIVE_MOCK_FAIL=submit "$out/test-hardware"; then
     echo 'Expected simulated submission failure' >&2; exit 1
 fi

@@ -23,7 +23,7 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance, c
 struct buffer { VkBuffer handle; VkDeviceMemory memory; void *map; };
 struct image { VkImage handle; VkDeviceMemory memory; VkImageView view; };
 struct sp_renderer {
-#ifdef LAB_BENCH9
+#if defined(LAB_BENCH9) || defined(LAB_SCENE68)
     uint64_t live_bytes,peak_bytes,staging_bytes;
 #endif
 #ifdef SP_HANGAR
@@ -42,6 +42,10 @@ struct sp_renderer {
     VkBool32 anisotropy;
     VkRenderPass pass;
     VkFramebuffer frame;
+#ifdef LAB_ASYNC69
+    VkFramebuffer second69;
+    unsigned slot69;
+#endif
 #ifdef SP_EMBEDDED
     VkFramebuffer alternate;
     struct image previous;
@@ -286,7 +290,7 @@ int sp_device(sp_renderer *r,of_fsr_radv_device *out)
 }
 #endif
 
-#ifdef LAB_BENCH9
+#if defined(LAB_BENCH9) || defined(LAB_SCENE68)
 uint64_t sp_lab_bytes(const sp_renderer *r,int peak)
 {
     return peak?r->peak_bytes:r->live_bytes;
@@ -304,7 +308,7 @@ static int allocate(sp_renderer *r,VkMemoryRequirements req,VkMemoryPropertyFlag
             ai.pNext=&flags_info;
 #endif
             CHECK(r->vkAllocateMemory(r->device,&ai,NULL,out));
-#ifdef LAB_BENCH9
+#if defined(LAB_BENCH9) || defined(LAB_SCENE68)
             r->live_bytes+=ai.allocationSize;
             if (r->live_bytes>r->peak_bytes) r->peak_bytes=r->live_bytes;
             if (out==&r->staging.memory) r->staging_bytes=ai.allocationSize;
@@ -415,7 +419,7 @@ static int upload_map(sp_renderer *r,const sp_scene *s,unsigned map)
         0,0,NULL,0,NULL,1,&barrier);
     if (!submit(r)) return 0;
     free_buffer(r,&r->staging);
-#ifdef LAB_BENCH9
+#if defined(LAB_BENCH9) || defined(LAB_SCENE68)
     r->live_bytes-=r->staging_bytes;
     r->staging_bytes=0;
 #endif
@@ -428,7 +432,11 @@ static int upload(sp_renderer *r,const sp_scene *s)
     for (unsigned i=0;i<(r->levels?3u:1u);i++) if (!upload_map(r,s,i)) return 0;
     return buffer(r,&r->vertices,36ull*s->vertex_count,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,s->vertices) &&
         buffer(r,&r->indices,4ull*s->index_count,VK_BUFFER_USAGE_INDEX_BUFFER_BIT,s->indices) &&
+#ifdef LAB_SCENE68
+        1;
+#else
         buffer(r,&r->pixels,4ull*r->extent.width*r->extent.height,VK_BUFFER_USAGE_TRANSFER_DST_BIT,NULL);
+#endif
 }
 
 /* Two extruded rotors. Each angular sector has a hub, rim and optional
@@ -483,10 +491,24 @@ static int rotor_mesh(sp_renderer *r)
     return ok;
 }
 
+#ifdef LAB_SCENE68
+enum { SP_COLORS=1, SP_COLOR_BYTES=8 };
+#else
+enum { SP_COLORS=8, SP_COLOR_BYTES=4 };
+#endif
+
+#ifdef LAB_ASYNC69
+#include "linear69.inc"
+#endif
+
 static int targets(sp_renderer *r)
 {
-    VkFormat color=VK_FORMAT_B8G8R8A8_SRGB, depth=VK_FORMAT_D32_SFLOAT;
+    VkFormat color=SP_COLOR_BYTES==8?VK_FORMAT_R16G16B16A16_SFLOAT:VK_FORMAT_B8G8R8A8_SRGB, depth=VK_FORMAT_D32_SFLOAT;
+#ifdef LAB_ASYNC69
+    if (!linear69(r,&r->color,0) || !linear69(r,&r->inputs[0],1) ||
+#else
     if (!image(r,&r->color,r->extent,1,color,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
+#endif
         !image(r,&r->depth,r->extent,1,depth,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) return 0;
     const VkFormat formats[]={VK_FORMAT_R32G32B32A32_SFLOAT,VK_FORMAT_R32_SFLOAT,VK_FORMAT_R32G32_SFLOAT,
         VK_FORMAT_R32_SFLOAT,VK_FORMAT_R32_SFLOAT,VK_FORMAT_R16G16B16A16_SFLOAT,VK_FORMAT_R32G32B32A32_SFLOAT};
@@ -497,7 +519,7 @@ static int targets(sp_renderer *r)
          .storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE,.finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL}};
     VkAttachmentReference c[8]={{0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}};
     VkImageView views[9]={r->color.view,r->depth.view};
-    for (unsigned i=0;i<7;i++) {
+    for (unsigned i=0;i+1<SP_COLORS;i++) {
         int storage=i==0 || i>=5;
 #ifdef SP_COMPACT_STABLE
         storage|=i==3;
@@ -516,18 +538,27 @@ static int targets(sp_renderer *r)
         views[i+2]=r->inputs[i].view;
     }
     VkAttachmentReference d={1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
-    VkSubpassDescription pass={.colorAttachmentCount=8,.pColorAttachments=c,.pDepthStencilAttachment=&d};
+    VkSubpassDescription pass={.colorAttachmentCount=SP_COLORS,.pColorAttachments=c,.pDepthStencilAttachment=&d};
     VkSubpassDependency dep={.srcSubpass=0,.dstSubpass=VK_SUBPASS_EXTERNAL,
         .srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
         .dstStageMask=VK_PIPELINE_STAGE_TRANSFER_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         .srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
         .dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT|VK_ACCESS_SHADER_READ_BIT};
-    VkRenderPassCreateInfo pi={TYPE(RENDER_PASS_CREATE_INFO),.attachmentCount=9,.pAttachments=attachments,
+#ifdef LAB_ASYNC69
+    attachments[0].finalLayout=VK_IMAGE_LAYOUT_GENERAL;
+    dep.dstStageMask=VK_PIPELINE_STAGE_HOST_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    dep.dstAccessMask=VK_ACCESS_HOST_READ_BIT|VK_ACCESS_SHADER_READ_BIT;
+#endif
+    VkRenderPassCreateInfo pi={TYPE(RENDER_PASS_CREATE_INFO),.attachmentCount=SP_COLORS+1,.pAttachments=attachments,
         .subpassCount=1,.pSubpasses=&pass,.dependencyCount=1,.pDependencies=&dep};
     CHECK(r->vkCreateRenderPass(r->device,&pi,NULL,&r->pass));
     VkFramebufferCreateInfo fi={TYPE(FRAMEBUFFER_CREATE_INFO),.renderPass=r->pass,
-        .attachmentCount=9,.pAttachments=views,.width=r->extent.width,.height=r->extent.height,.layers=1};
+        .attachmentCount=SP_COLORS+1,.pAttachments=views,.width=r->extent.width,.height=r->extent.height,.layers=1};
     CHECK(r->vkCreateFramebuffer(r->device,&fi,NULL,&r->frame));
+#ifdef LAB_ASYNC69
+    views[0]=r->inputs[0].view;
+    CHECK(r->vkCreateFramebuffer(r->device,&fi,NULL,&r->second69));
+#endif
 #ifdef SP_EMBEDDED
     if (!image(r,&r->previous,r->extent,1,formats[1],VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|
                VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT)) return 0;
@@ -617,7 +648,7 @@ static int pipeline(sp_renderer *r)
     VkPipelineColorBlendAttachmentState state[8];
     for (unsigned i=0;i<8;++i) state[i]=(VkPipelineColorBlendAttachmentState){.colorWriteMask=15};
     VkPipelineColorBlendStateCreateInfo blend={TYPE(PIPELINE_COLOR_BLEND_STATE_CREATE_INFO),
-        .attachmentCount=8,.pAttachments=state};
+        .attachmentCount=SP_COLORS,.pAttachments=state};
     VkGraphicsPipelineCreateInfo pi={TYPE(GRAPHICS_PIPELINE_CREATE_INFO),.stageCount=2,.pStages=stages,
         .pVertexInputState=&vi,.pInputAssemblyState=&ia,.pViewportState=&vs,.pRasterizationState=&rs,
         .pMultisampleState=&ms,.pDepthStencilState=&ds,.pColorBlendState=&blend,
@@ -668,6 +699,9 @@ void sp_destroy(sp_renderer *r)
         r->vkDestroyImageView(d,r->previous.view,NULL);
         r->vkDestroyImage(d,r->previous.handle,NULL);
         r->vkFreeMemory(d,r->previous.memory,NULL);
+#endif
+#ifdef LAB_ASYNC69
+        r->vkDestroyFramebuffer(d,r->second69,NULL);
 #endif
         r->vkDestroyFramebuffer(d,r->frame,NULL);
         r->vkDestroyRenderPass(d,r->pass,NULL);
@@ -782,7 +816,11 @@ static int draw(sp_renderer *r,const float vp[16],const float previous[16],
 {
     *error="invalid draw";
     if (out) *out=(sp_inputs){0};
-    if (!r || !vp || !previous || (!out && !readback && !final) ||
+    if (!r || !vp || !previous || (!out && !readback && !final
+#ifdef LAB_ASYNC69
+        && r->slot69>1
+#endif
+        ) ||
         !(jitter_x>=-.5f && jitter_x<=.5f && jitter_y>=-.5f && jitter_y<=.5f)) return 0;
     if (!begin(r)) { *error=r->error; return 0; }
 #ifdef SP_HANGAR
@@ -793,7 +831,10 @@ static int draw(sp_renderer *r,const float vp[16],const float previous[16],
         {.color={{0,0,0,0}}},{.color={{0,0,0,0}}},{.color={{.35f,.59f,.89f,0}}},
         {.color={{0,0,1,0}}}};
     VkRenderPassBeginInfo bi={TYPE(RENDER_PASS_BEGIN_INFO),.renderPass=r->pass,.framebuffer=r->frame,
-        .renderArea={.extent=r->extent},.clearValueCount=9,.pClearValues=clear};
+        .renderArea={.extent=r->extent},.clearValueCount=SP_COLORS+1,.pClearValues=clear};
+#ifdef LAB_ASYNC69
+    if (r->slot69) bi.framebuffer=r->second69;
+#endif
     r->vkCmdBeginRenderPass(r->cmd,&bi,VK_SUBPASS_CONTENTS_INLINE);
     r->vkCmdBindPipeline(r->cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,r->pipeline);
     VkViewport viewport={0,0,(float)r->extent.width,(float)r->extent.height,0,1};
@@ -845,6 +886,9 @@ static int draw(sp_renderer *r,const float vp[16],const float previous[16],
         }
     }
     r->vkCmdEndRenderPass(r->cmd);
+#ifdef LAB_ASYNC69
+    if (!readback && !out && !final) return r->vkEndCommandBuffer(r->cmd)==VK_SUCCESS;
+#endif
 #ifdef LAB_LIVE41
     if (final) return 1; /* sp_record_live appends the transfer before ending cmd. */
 #endif
@@ -906,7 +950,14 @@ int sp_draw_gpu(sp_renderer *r,const float vp[16],const float previous[16],
 }
 
 #ifdef LAB_VIEWER
-#ifdef LAB_LIVE41
+#ifdef LAB_ASYNC69
+VkCommandBuffer sp_record_direct(sp_renderer *r,const float vp[16],unsigned slot,const char **error)
+{
+    if (!r || slot>1) return VK_NULL_HANDLE;
+    r->slot69=slot;
+    return draw(r,vp,vp,0,0,NULL,0,VK_NULL_HANDLE,error)?r->cmd:VK_NULL_HANDLE;
+}
+#elif defined(LAB_LIVE41)
 VkCommandBuffer sp_record_live(sp_renderer *r,const float vp[16],
                                const struct final_surface *dst,const char **error)
 {
@@ -928,7 +979,7 @@ VkCommandBuffer sp_record_live(sp_renderer *r,const float vp[16],
 VkCommandBuffer sp_record_final(sp_renderer *r,const float vp[16],VkBuffer dst,
                                 VkDeviceSize bytes,const char **error)
 {
-    if (!r || !dst || bytes<(VkDeviceSize)r->extent.width*r->extent.height*4) {
+    if (!r || !dst || bytes<(VkDeviceSize)r->extent.width*r->extent.height*SP_COLOR_BYTES) {
         *error="final color destination";
         return VK_NULL_HANDLE;
     }

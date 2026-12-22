@@ -65,6 +65,16 @@ fi
 credit=credits_license.txt
 if [[ $1 == hangar ]]; then credit=LICENSE.md; fi
 [[ -s $3 && -s $4/$credit ]] || { echo "Missing scene or credits" >&2; exit 2; }
+if [[ ${OF_SCENE68:-0} == 1 ]]; then
+    python3 - "$1" "$3" <<'PY'
+import struct, sys
+with open(sys.argv[2], "rb") as scene:
+    magic, version, _, _, layers, side, cameras, levels = struct.unpack("<8I", scene.read(32))
+expected = (512, 10) if sys.argv[1] == "hangar" else (1024, 11)
+if (magic, version, cameras) != (0x3153504F, 2, 6) or (side, levels) != expected:
+    raise SystemExit("Lab 68 requires the matching OPS1 v2 scene")
+PY
+fi
 mkdir -p "$(dirname "$5")"
 mkdir -- "$5"
 bash "$tools/link.sh" "$2" "--lab-$1" "$5/link"

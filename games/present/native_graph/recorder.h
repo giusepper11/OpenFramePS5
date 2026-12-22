@@ -4,6 +4,16 @@
 
 #include <stddef.h>
 #include "ng_graph.h"
+#ifdef LAB_AGC_BARRIERS
+#include "barrier_plan.h"
+#endif
+
+#ifdef LAB_AGC_V3
+/* One successful recording. Counts exclude submission framing and timestamps. */
+struct native_barrier_stats {
+    unsigned dispatches, barriers, flushes, words;
+};
+#endif
 
 /* Experimental single-flight recorder. The embedding application owns all
  * GPU memory and must serialize access. Nothing here submits commands. The
@@ -16,6 +26,12 @@ struct native_recorder {
     uint64_t fixed_gpu;
     uint64_t session, sequence, pending_session, pending_sequence;
     unsigned ready, pending, valid;
+#ifdef LAB_AGC_V3
+    struct native_barrier_stats stats;
+#endif
+#ifdef LAB_AGC_BARRIERS
+    struct native_barrier_plan barriers;
+#endif
 };
 
 int native_open(struct native_recorder *r, const void *pack, uint64_t bytes,

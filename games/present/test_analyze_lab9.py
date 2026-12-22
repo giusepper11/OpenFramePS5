@@ -323,6 +323,79 @@ class Lab9(unittest.TestCase):
             with self.subTest(field=old), self.assertRaises(ValueError):
                 analyze(log.replace(old, new, 1).splitlines(), version=15)
 
+    def test_synthetic_fp16(self):
+        marker = "[PresentLab] synthetic linear RGB 0..7.5, FP16 H=1, 4K graph, 1080p SDR output"
+        for version in (14, 15):
+            log = ["[PresentLab] " + line for line in fixture(version)]
+            _, rows = analyze(log, version=version)
+            _, tagged = analyze([marker] + log, version=version)
+            self.assertEqual(tagged, [dict(row, synthetic_fp16=1) for row in rows])
+            with self.assertRaises(ValueError):
+                analyze([marker, marker] + log, version=version)
+
+    def test_agc_comparison(self):
+        from compare_agc14 import compare
+        log = "".join("[PresentLab] " + line + "\n" for line in fixture(14))
+        agc = log.replace("dual Vulkan", "Vulkan+AGC")
+        rows = compare(log.splitlines(), agc.splitlines())
+        self.assertEqual(len(rows), 17)
+        self.assertEqual(rows[1]["mid95_delta_us"], 0)
+        for bad in (log, agc.replace("abcd1234", "dcba4321"), agc.split("COMPLETE")[0]):
+            with self.assertRaises(ValueError):
+                compare(log.splitlines(), bad.splitlines())
+
+    def test_agc_v2(self):
+        from compare_agc14 import compare
+        lines = []
+        for line in fixture(14):
+            lines.append("[PresentLab] " + line.replace("dual Vulkan", "Vulkan+AGC2"))
+            if line.startswith("begin "):
+                phase, _, pairs, _ = line.split()[1:]
+            if line.startswith("resident "):
+                for pct in (50, 95):
+                    lines.append(f"[PresentLab] stages {phase} pct={pct} {pairs.replace('pairs=', 'n=')} "
+                                 "prep=2 input=100 record=20 cache=50 send=7 wait=6000 finish=4 output=500 flip=9000")
+        _, rows = analyze(lines, version=14)
+        self.assertEqual(rows[-1]["wait95"], 6000)
+        old = ["[PresentLab] " + s.replace("dual Vulkan", "Vulkan+AGC") for s in fixture(14)]
+        self.assertIn("agc2_mid95", compare(old, lines)[0])
+        for a, b in (("pct=95", "pct=50"), ("n=60 ", "n=59 "), ("wait=6000", "wait=8100")):
+            with self.assertRaises(ValueError):
+                analyze("\n".join(lines).replace(a,b,1).splitlines(), version=14)
+
+    def test_agc_v3(self):
+        from compare_agc14 import compare
+        lines = []
+        for line in fixture(14):
+            lines.append(line.replace("dual Vulkan", "Vulkan+AGC3"))
+            if line.startswith("build="):
+                lines.append("variant tiled=0 barriers=0")
+            elif line.startswith("begin "):
+                phase = line.split()[1]
+                n = int(line.split()[3].split("=")[1])
+            elif line.startswith("profile "):
+                count = 333 if "flow=50" in line else 301
+            elif line.startswith("resident "):
+                for pct in (50, 95):
+                    lines.append(f"stages {phase} pct={pct} n={n} prep=2 input=100 record=20 "
+                                 "cache=50 send=7 wait=6000 finish=4 output=500 flip=9000")
+                lines.append(f"gpu {phase} valid={n} ticks50=595000 ticks95=595000 ticks_sum={595000*n} "
+                             f"submit_us={6007*n} dispatches={count*n} barriers={280*n} "
+                             f"flushes={280*n} words={10000*n}")
+        log = "".join("[PresentLab] "+line+"\n" for line in lines)
+        tiled = log.replace("tiled=0", "tiled=1")
+        rows = compare(log.splitlines(), tiled.splitlines())
+        self.assertEqual(rows[0]["agc3_gpu95_us"], "5950.00")
+        self.assertEqual(rows[0]["agc3_residual_mean_us"], "57.00")
+        self.assertEqual(rows[0]["mid_match"], 1)
+        for a, b in (("valid=60", "valid=59"), ("ticks50=595000", "ticks50=600000"),
+                     ("tiled=0", "tiled=2"), ("dispatches=19980", "dispatches=1")):
+            with self.assertRaises(ValueError):
+                analyze(log.replace(a, b, 1).splitlines(), version=14)
+        for other in (log, tiled.replace("barriers=0", "barriers=1")):
+            with self.assertRaises(ValueError):
+                compare(log.splitlines(), other.splitlines())
+
     def test_flow(self):
         log = "".join("[PresentLab] " + line + "\n" for line in fixture(14))
         _, rows = analyze(log.splitlines(), version=14)

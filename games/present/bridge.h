@@ -54,6 +54,10 @@ void viewer_lighting(unsigned profile);
 #endif
 #ifdef LAB_BENCH9
 int bridge_phase(unsigned pairs,unsigned repeat_every);
+#ifdef LAB_LOAD49
+int bridge_target49(unsigned target_us);
+unsigned bridge_load49_rounds(void);
+#endif
 uint64_t viewer_bytes(int peak);
 uint64_t graph_bytes(void);
 uint64_t probe_bytes(void);

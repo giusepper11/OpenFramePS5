@@ -38,6 +38,59 @@ synthetic inputs. See the [native host recorder](../games/present/native_graph/R
 for checking a real pack in OpenFrame. For the Vulkan integration, prepare
 the kit below.
 
+For a native UHD PQ input and output test with the same three private
+packs, see [Vulkan HDR Lab 63](../games/present/surface63.md).
+
+### Experimental FP16 packs for Hangar RT
+
+After preparing the kit below, build all three profiles in a fresh directory.
+Use the same environment for the host checks and Hangar packaging.
+
+```sh
+export OF_HDR_PACKS="$PWD/build/hangar-fp16"
+for flow in 50 33 25; do
+    python3 -B games/present/build_lsfg4.py --experimental-hdr --flow "$flow" \
+        --kit /path/to/fgng-lsfg4-kit-2.tar.xz --prepared "$OF_NGP_KIT/work" \
+        --output "$OF_HDR_PACKS/$flow" || exit 1
+done
+bash games/present/lab6/check_import.sh "$SCENE_BIN" --bench14
+bash games/present/lab6/check_import.sh "$SCENE_BIN" --bench15
+```
+
+Use a Hangar scene.bin for both checks. Follow [Lab 14](../games/present/surface14.md)
+and [Lab 15](../games/present/surface15.md) for separate console runs. Unset
+`OF_HDR_PACKS` to return to SDR. Keep each private `lsfg4-fp16.ngp`, report
+and both replacement SPIR-V modules together. The pack requires FP16 external
+surfaces. The standalone native SDR viewer accepts RGBA8 only.
+
+The experiment sets H at byte 12 to one and uses RGBA16F for both endpoints,
+scratch and generated color. Hangar supplies SDR. The input shader expands
+normalized RGB to synthetic linear values via `7.5 * RGB^2.2`. The output
+shader averages four samples in linear light and reverses the expansion for
+1080p SDR VideoOut. Scores include both conversions. HDR10 output, display
+luminance and equivalence to Windows HDR require independent validation.
+
+#### Hangar RT on PS5 with synthetic FP16 input
+
+Both console runs completed with confirmed handoff and process exit.
+The [Lab 14](../games/present/surface14.md) rows below use normal load
+and the 7.5 ms offset. Memory covers the graph only. The last two columns
+come from the separate [Lab 15](../games/present/surface15.md) comparison
+against rendered SDR midpoints. Lower RGB MAE is better.
+
+| Flow | MID p95 (ms) | Graph (MiB) | Output FPS | Late intervals | MAE step 2 | MAE step 8 |
+|---|---:|---:|---:|---:|---:|---:|
+| 50 | 9.279 | 313.72 | 56.860 | 26/480 | 2.9693 | 3.6459 |
+| 33 | 7.140 | 276.73 | 59.815 | 1/480 | 3.2876 | 3.8787 |
+| 25 | 7.150 | 271.25 | 59.815 | 1/480 | 3.6029 | 4.1593 |
+| 50 replay | 9.257 | 313.72 | 57.774 | 18/480 | — | — |
+
+Flow 33 matched the cadence of 25 with lower error at both speeds.
+Flow 50 had the lowest error but missed more intervals on both passes.
+At the 10.5 ms offset even Flow 25 missed 429 of 1,800 intervals in
+the extended phase. These fixed-order runs do not establish a general
+performance ranking. The parser tags these runs with `synthetic_fp16=1`.
+
 ## 1. Prepare the local graph and build tools
 
 1. Use Linux or WSL with Bash, a C99 compiler, Python 3, Vulkan headers,

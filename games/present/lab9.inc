@@ -104,6 +104,48 @@ static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,automatic,g
     {PACED,900,0,3,0,33,1,1},
     {PACED,5400,300,3,0,33,1,1},
 };
+#elif defined(LAB_CONT52)
+#include "stream52.inc"
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,target; } phases[]={
+#if !defined(LAB_NATIVE56) && !defined(LAB_SOLO54)
+    {PACED,60*LAB_WINDOWS52,0,3,0,33,0},
+#endif
+    {PACED,60*LAB_WINDOWS52,0,3,0,33,0}
+};
+#elif defined(LAB_AUTO51)
+#include "auto51.h"
+#define WINDOW(ms) {PACED,60,0,3,0,33,1000*(ms)}
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,target; } phases[]={
+#ifdef LAB_RAMP51
+    WINDOW(0), WINDOW(20), WINDOW(24), WINDOW(25), WINDOW(25), WINDOW(25),
+    WINDOW(27), WINDOW(27), WINDOW(27), WINDOW(30), WINDOW(30), WINDOW(32),
+    WINDOW(25), WINDOW(25), WINDOW(24), WINDOW(24), WINDOW(20), WINDOW(20),
+    WINDOW(20), WINDOW(20), WINDOW(20), WINDOW(0)
+#elif defined(LAB_BURST51)
+    WINDOW(20), WINDOW(32), WINDOW(20), WINDOW(30), WINDOW(24), WINDOW(20),
+    WINDOW(27), WINDOW(27), WINDOW(20), WINDOW(20), WINDOW(20), WINDOW(20),
+    WINDOW(20), WINDOW(20), WINDOW(20), WINDOW(0)
+#else
+    WINDOW(0), WINDOW(0), WINDOW(0), WINDOW(0), WINDOW(0), WINDOW(0)
+#endif
+};
+#undef WINDOW
+#elif defined(LAB_GRAPH50) && defined(LAB_LOAD49)
+#define GRAPH_LOAD(us) {DIRECT,120,0,3,0,33,us,2160}, {PACED,120,0,3,0,33,us,1440}, {PACED,120,0,3,0,33,us,1080}
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,target,height; } phases[]={
+    GRAPH_LOAD(20000), GRAPH_LOAD(24000), GRAPH_LOAD(27000), GRAPH_LOAD(30000), GRAPH_LOAD(32000)
+};
+#undef GRAPH_LOAD
+#elif defined(LAB_GRAPH50)
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,step,height; } phases[]={
+#ifdef LAB_QUALITY15
+#define GRAPH_CASE(h) {PACED,120,0,3,7500,33,2,h}, {PACED,120,0,3,7500,33,8,h}
+#else
+#define GRAPH_CASE(h) {PACED,60,0,3,7500,33,0,h}, {PACED,240,0,3,7500,33,0,h}
+#endif
+    GRAPH_CASE(2160), GRAPH_CASE(1440), GRAPH_CASE(1080)
+#undef GRAPH_CASE
+};
 #elif defined(LAB_QUALITY15)
 static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,step; } phases[]={
     {PACED,120,0,3,7500,50,2},
@@ -113,6 +155,12 @@ static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,step; } pha
     {PACED,120,0,3,7500,25,2},
     {PACED,120,0,3,7500,25,8},
 };
+#elif defined(LAB_LOAD49)
+#define LOAD_CASE(us) {DIRECT,120,0,3,0,33,us}, {PACED,120,0,3,0,33,us}, {PACED,120,0,3,0,25,us}
+static const struct { unsigned mode,pairs,repeat,lighting,delay,flow,target; } phases[]={
+    LOAD_CASE(20000), LOAD_CASE(24000), LOAD_CASE(27000), LOAD_CASE(30000), LOAD_CASE(32000)
+};
+#undef LOAD_CASE
 #elif defined(LAB_FLOW14)
 static const struct { unsigned mode,pairs,repeat,lighting,delay,flow; } phases[]={
     {PACED,60,0,3,7500,50},

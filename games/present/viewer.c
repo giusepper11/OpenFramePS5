@@ -26,9 +26,9 @@ static unsigned lighting=3;
 void viewer_lighting(unsigned profile) { lighting=profile; }
 #endif
 static float poses[6][8];
-#ifdef LAB_BENCH9
+#if defined(LAB_BENCH9) || defined(LAB_SCENE68)
 extern uint64_t sp_lab_bytes(const sp_renderer *,int);
-uint64_t viewer_bytes(int peak) { return sp_lab_bytes(renderer,peak); }
+uint64_t viewer_bytes(int peak) { return renderer?sp_lab_bytes(renderer,peak):0; }
 #endif
 
 int viewer_open(of_fsr_radv_device *device)
@@ -41,7 +41,11 @@ int viewer_open(of_fsr_radv_device *device)
     sp_scene scene={0};
     if (!sp_load(&scene,path)) return 0;
     memcpy(poses,scene.cameras,sizeof poses);
+#ifdef LAB_SCENE68
+    renderer=sp_create(&scene,3840,2160,&error);
+#else
     renderer=sp_create(&scene,LAB_W,LAB_H,&error);
+#endif
     sp_free(&scene);
     if (!renderer || !sp_import_supported(renderer)) {
         fprintf(stderr,"viewer: %s\n",error?error:"host import unavailable");
@@ -93,7 +97,10 @@ VkCommandBuffer viewer_frame(unsigned scene,unsigned id,VkBuffer destination,VkD
     sp_objects(renderer,1,camera.pose,camera.elapsed,camera.elapsed);
 #endif
     const char *error=NULL;
-#ifdef LAB_LIVE41
+#ifdef LAB_ASYNC69
+    if (destination || bytes) return VK_NULL_HANDLE;
+    return sp_record_direct(renderer,vp,id%2,&error);
+#elif defined(LAB_LIVE41)
     return sp_record_live(renderer,vp,dst,&error);
 #else
     return sp_record_final(renderer,vp,destination,bytes,&error);

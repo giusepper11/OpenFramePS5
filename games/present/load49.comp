@@ -1,0 +1,21 @@
+#version 450
+
+// Independent integer work for producer timing. Results stay in scratch.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) buffer Work {
+    uint rounds;
+    uint results[];
+} work;
+
+void main()
+{
+    const uint id = gl_GlobalInvocationID.x;
+    uint value = id + 1u;
+    for (uint i = 0; i < work.rounds; ++i) {
+        value ^= value << 13;
+        value ^= value >> 17;
+        value ^= value << 5;
+        value = value * 1664525u + 1013904223u;
+    }
+    work.results[id] = value;
+}

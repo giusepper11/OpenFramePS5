@@ -1,0 +1,58 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "tile.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer Source { uint src[]; };
+layout(std430, set = 0, binding = 1) writeonly buffer Destination { uint dst[]; };
+
+const ivec2 displaySize = ivec2(1920, 1080);
+#if defined(LAB55_REAL)
+const ivec2 sourceSize = displaySize;
+const ivec2 targetSize = displaySize;
+#elif defined(LAB55_INPUT)
+const ivec2 sourceSize = displaySize;
+const ivec2 targetSize = ivec2(GRAPH_W, GRAPH_H);
+#else
+const ivec2 sourceSize = ivec2(GRAPH_W, GRAPH_H);
+const ivec2 targetSize = displaySize;
+#endif
+
+uint swapRedBlue(uint pixel)
+{
+    return (pixel & 0xff00ff00u) | ((pixel & 0xffu) << 16) |
+           ((pixel >> 16) & 0xffu);
+}
+
+vec4 readPixel(ivec2 p)
+{
+    p = clamp(p, ivec2(0), sourceSize - 1);
+    return unpackUnorm4x8(src[p.y * sourceSize.x + p.x]);
+}
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, targetSize)))
+        return;
+
+    uint pixel;
+    if (sourceSize == targetSize) {
+        pixel = src[p.y * sourceSize.x + p.x];
+    } else {
+        vec2 uv = (vec2(p) + 0.5) * (vec2(sourceSize) / vec2(targetSize)) - 0.5;
+        ivec2 q = ivec2(floor(uv));
+        vec2 w = fract(uv);
+        vec4 color = mix(mix(readPixel(q), readPixel(q + ivec2(1, 0)), w.x),
+                         mix(readPixel(q + ivec2(0, 1)), readPixel(q + 1), w.x), w.y);
+        pixel = packUnorm4x8(color);
+    }
+
+#if defined(LAB55_REAL)
+    dst[tile(uint(p.x), uint(p.y))] = pixel;
+#elif defined(LAB55_INPUT)
+    dst[p.y * targetSize.x + p.x] = swapRedBlue(pixel);
+#else
+    dst[tile(uint(p.x), uint(p.y))] = swapRedBlue(pixel) | 0xff000000u;
+#endif
+}

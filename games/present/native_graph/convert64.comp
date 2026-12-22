@@ -1,0 +1,29 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "tile.glsl"
+#include "pq63.glsl"
+
+layout(local_size_x=8,local_size_y=8) in;
+#ifdef LAB_TILED71
+layout(binding=0) uniform sampler2D srcImage;
+#else
+layout(std430,binding=0) readonly buffer Source { uint src[]; };
+#endif
+layout(std430,binding=1) writeonly buffer Destination { uint dst[]; };
+void main()
+{
+    uvec2 p=gl_GlobalInvocationID.xy;
+    uint i=p.y*3840u+p.x;
+#ifdef LAB_TILED71
+    dst[tile(p.x,p.y)]=encodePQ(texelFetch(srcImage,ivec2(p),0).rgb);
+#elif defined(INPUT64)
+    vec3 rgb=decodePQ(src[i]);
+    dst[2*i]=packHalf2x16(rgb.rg);
+    dst[2*i+1]=packHalf2x16(vec2(rgb.b,1));
+#elif defined(REAL64)
+    dst[tile(p.x,p.y)]=src[i];
+#else
+    vec3 rgb=vec3(unpackHalf2x16(src[2*i]),unpackHalf2x16(src[2*i+1]).x);
+    dst[tile(p.x,p.y)]=encodePQ(rgb);
+#endif
+}
