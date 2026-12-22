@@ -48,6 +48,9 @@ one run per scene. [Baseline details](openspec/changes/migrate-viewers-embedded-
 OpenFrame requires renderer integration. It does not intercept frames or
 enable FG in retail games. [Host requirements](docs/fg-compatibility.md)
 
+For color-only input research, the [completed frame source](docs/frame-source.md)
+tracks two explicitly supplied real frames without running any generator.
+
 ## Further reading
 
 [FSR reference](docs/fsr31-reference.md) · [PS5 Vulkan backend](docs/ps5-radv.md) · [Quality lab](docs/quality-lab.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)

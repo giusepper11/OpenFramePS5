@@ -30,3 +30,7 @@ An unknown API version returns `OF_UNSUPPORTED_VERSION`. A missing current frame
 Resource pointers are opaque, borrowed handles. The caller owns them and must keep them valid while the planning call reads them. The planner does not retain, copy, inspect, or release resources. A future renderer must define its own resource formats, synchronization, ownership, and lifetime rules.
 
 A host build can validate API decisions and path selection. It cannot establish rendering quality, GPU behavior, performance, or console compatibility. No console behavior is claimed by this scaffold.
+
+For an explicit producer with completed color surfaces, see the
+[completed frame source](frame-source.md). Unlike the single-call planner,
+that API tracks leases until consumer retirement. It does not record GPU work.

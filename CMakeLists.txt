@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(OpenFramePS5 VERSION 0.1.1 LANGUAGES C)
 
-add_library(openframe STATIC src/plan.c src/fsr31.c src/validate.c)
+add_library(openframe STATIC src/plan.c src/fsr31.c src/validate.c src/frame_source.c)
 add_library(OpenFrame::openframe ALIAS openframe)
 target_include_directories(openframe PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -29,6 +29,10 @@ if(PROJECT_IS_TOP_LEVEL)
         target_link_libraries(openframe_tests PRIVATE OpenFrame::openframe)
         target_compile_features(openframe_tests PRIVATE c_std_99)
         add_test(NAME planner COMMAND openframe_tests)
+        add_executable(openframe_source_tests tests/test_frame_source.c)
+        target_link_libraries(openframe_source_tests PRIVATE OpenFrame::openframe)
+        target_compile_features(openframe_source_tests PRIVATE c_std_99)
+        add_test(NAME completed_frame_source COMMAND openframe_source_tests)
         add_executable(openframe_fsr31_tests tests/test_fsr31.c)
         target_include_directories(openframe_fsr31_tests PRIVATE src)
         target_link_libraries(openframe_fsr31_tests PRIVATE OpenFrame::openframe)
