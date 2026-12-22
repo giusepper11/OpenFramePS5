@@ -7,6 +7,37 @@ simulation and input sampling continue at the source rate. LSFG uses only
 the two color endpoints. The public pacing, interpolation and generation
 headers can be used independently of the private LSFG graph.
 
+## Build a native pack
+
+On x86-64 WSL with Windows interop, use Python 3.12 or newer, Bash, the
+original FGNG v2 kit archive from the [FGNG release](https://github.com/Swordpdf/ps5-fgng/releases/tag/v1.0.0),
+and the pinned `Lossless.dll` (file version 3.3.0.0) from your local Steam
+installation. See the [reference hashes](../games/present/lsfg4.md#private-reproduction).
+Use Linux-style paths in WSL, including for Windows drives.
+
+```sh
+python3 games/present/build_lsfg4.py \
+    --kit /path/to/fgng-lsfg4-kit-2.tar.xz \
+    --dll '/mnt/d/SteamLibrary/steamapps/common/Lossless Scaling/Lossless.dll' \
+    --output build/lsfg4-native-33
+```
+
+On x86-64 Linux or WSL, use `--prepared /path/to/kit/work` in place of
+`--dll` if the kit has already saved its `res/` and `asm/` inputs. The CLI
+defaults to Flow 33. Use `--flow 25` or `--flow 50` and a different output
+directory to build another profile.
+
+The builder extracts the verified archive into temporary local storage and
+compares the result with the reference pack digest. On success, the new
+directory contains `lsfg4.ngp` and `build.json`. The report records the
+profile, input mode, pack size and hashes. Existing output directories are
+preserved. Keep the pack, DLL and shader files local.
+
+Use `python3 -B games/present/test_build_lsfg4.py` to check the CLI with
+synthetic inputs. See the [native host recorder](../games/present/native_graph/README.md)
+for checking a real pack in OpenFrame. For the Vulkan integration, prepare
+the kit below.
+
 ## 1. Prepare the local graph and build tools
 
 1. Use Linux or WSL with Bash, a C99 compiler, Python 3, Vulkan headers,
