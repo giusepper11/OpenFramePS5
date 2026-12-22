@@ -46,6 +46,7 @@ compares repeated and synthetic intermediate frames on 2, 3 and 4 buffers.
 
 - **Already own presentation?** [Embedded Vulkan](docs/fg-vulkan.md) records into your command buffer. Start with the [example adapter](examples/fg_vulkan.c).
 - **Need paired 4K output?** [FG Compact](docs/compact.md) writes both frames to tiled UHD display slots.
+- **Testing LSFG 4.0 X2?** [Build the Sponza reference and connect a cooperating renderer](docs/lsfg-integration.md).
 - **Exploring on a PC?** Run `docker compose run --rm --build dev` for portable CPU checks with synthetic inputs. See [native builds and CMake integration](docs/development.md).
 
 OpenFrame requires renderer integration. It does not intercept frames or

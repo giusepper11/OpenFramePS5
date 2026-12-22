@@ -1,5 +1,7 @@
 # OpenFrame Present Lab
 
+[LSFG 4.0 setup and renderer integration](../../docs/lsfg-integration.md)
+
 ## Lab 44 — RAGE integration checkpoint
 
 Keep [OpenFrame Graphics Middleware (OGM)](ogm/README.md) as the
@@ -26,6 +28,9 @@ and the next real frame on the game's presentation path before measuring
 live frame rate or latency.
 
 ## Lab index
+
+The [native graph experiment](native_graph/README.md) exercises a standalone
+AGC graph recorder with synthetic frames.
 
 [Lab 43](lab43/README.md) adds a shared BGRA8 input for OGM and LSFG
 4.0 X2. The PS5 loopback passed. Live GTA VI input remains unavailable.
