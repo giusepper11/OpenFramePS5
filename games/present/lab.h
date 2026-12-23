@@ -6,7 +6,9 @@
 #endif
 
 enum { LAB_W=1920, LAB_H=1080, LAB_COLS=15, LAB_WORDS=LAB_COLS*9*16384,
-#if defined(LAB7_SMOKE) && defined(LAB_RECOVERY13)
+#if defined(LAB_SOURCE79)
+       LAB_PAIRS=9000,
+#elif defined(LAB7_SMOKE) && defined(LAB_RECOVERY13)
        LAB_PAIRS=3,
 #elif defined(LAB7_SMOKE)
        LAB_PAIRS=2,

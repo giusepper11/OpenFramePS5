@@ -1,4 +1,4 @@
-# OpenFrame AGC SDK 0.3.0 preview · ABI 1
+# OpenFrame AGC SDK 0.4.0 preview · ABI 1
 
 This optional C99 component is GPL-3.0-or-later. See COPYING in the
 local package or games/present/native_graph/COPYING in the source tree.
@@ -33,6 +33,53 @@ cc -std=c99 -DLAB_SDK72 -Isdk/include -Igames/present/native_graph \
   sdk/agc.c sdk/example.c sdk/test_agc.c -o contract
 ./contract
 ```
+
+## Borrow completed frames
+
+The optional adapter uses <openframe/agc_source.h>. Link libopenframe_agc.a
+then libopenframe_source.a and the platform libraries. The second archive
+contains only the MIT source module. Omit it if the target already links
+the full portable OpenFrame 0.4 library. The native build compiles
+source_example.c against installed headers and performs a relocatable link
+with both archives. Lab 79 exercises the final application link.
+
+1. Query the fixed 1920 × 1080 SDR Flow 33 profile before allocating.
+   Register two existing inputs and one dedicated midpoint with
+   of_bridge_open. Supply a fresh nonzero view per renderer/output lifetime.
+   The producer must verify disjoint physical storage, one sample and level,
+   opaque RGBA8 and the SDR contract below. AGC checks address ranges.
+   Separate virtual mappings can still refer to the same storage.
+2. Set surface to the registered input base and layout to the agreed tag.
+   Call of_bridge_offer after rendering. The acquire callback must confirm
+   the exact frame, completion and visibility before granting read access.
+   WARMUP retains one input. PENDING on a consecutive offer preserves it.
+   BUSY means a pair awaits generation or discard. Keep the real path
+   available and bound retries by the display deadline.
+3. After PAIR, wait for midpoint retirement before of_bridge_generate.
+   Only OK permits using M. On success the adapter retains the newer
+   input in both histories. The producer must also wait for any other
+   render or display uses before overwriting a released image.
+4. A sequence gap clears both histories before acquiring the new input,
+   even if that acquisition is delayed. Call of_bridge_reset before a cut
+   or to abandon an unsubmitted pair. On BYPASS show real frames and
+   restart with two fresh inputs. On UNSUPPORTED metadata stop this run.
+   Close and reopen with a new view after output recreation. Never mix
+   raw AGC mutations with bridge calls.
+5. After INVALID or FAILED from generation withhold M and close. Only a
+   successful of_bridge_close releases remaining leases. IN_FLIGHT
+   quarantines all associated mappings until process teardown. Continue
+   ordinary presentation only with independent, safe storage.
+
+Run the combined host contract in the source ZIP with synthetic addresses.
+
+```sh
+cc -std=c99 -DLAB_SDK72 -DOF_TEST_BRIDGE -Iinclude -Isdk/include \
+  -Igames/present/native_graph sdk/agc.c sdk/agc_source.c sdk/example.c \
+  sdk/test_agc.c sdk/test_bridge.c src/frame_source.c -o bridge
+./bridge bridge
+```
+
+See [Lab 79 measurements](../docs/handoff-0.4.md) for hardware evidence.
 
 ## Use the SDK
 
@@ -86,7 +133,8 @@ available for all profiles. Flow 50 is opt-in for fixed 1080p SDR sessions.
    per subsequent pair. Presenting real frames remains the caller's job.
 4. Use of_agc_enable(0) to clear history and disable generation. Reset with
    of_agc_enable(1) before changing surfaces or restarting a sequence.
-   Registration is frozen while history exists. In a flexible session only,\n   to switch resolution, color
+   Registration is frozen while history exists. In a flexible session only,
+   to switch resolution, color
    mode or input layout, call of_agc_clear_surfaces(), register all three
    slots again and submit two fresh frames. This preserves the enable state.
    Mixed descriptors return OF_AGC_INVALID. Unsupported sizes and departures

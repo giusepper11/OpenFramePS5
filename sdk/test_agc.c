@@ -4,6 +4,11 @@
 #include <stdio.h>
 #define CHECK(e) do { if (!(e)) { fprintf(stderr,"failed line %d\n",__LINE__); return 1; } } while (0)
 static int result;
+#ifdef OF_TEST_BRIDGE
+int test_bridge(void);
+of66_pair observed;
+void mock_result(int rc) { result=rc; }
+#endif
 static of_agc_stats stats;
 int of66_configure(const of_agc_config *c,const of_agc_profile *p)
 {
@@ -25,6 +30,9 @@ int of66_close(void) { stats=(of_agc_stats){0}; return 0; }
 of66_stats of66_memory(void) { return stats; }
 int of66_process(const of66_pair *p)
 {
+#ifdef OF_TEST_BRIDGE
+    observed=*p;
+#endif
     if (!pair66(p)) return OF66_INVALID;
     if (!result) ++stats.pairs;
     return result;
@@ -154,8 +162,15 @@ static int profiles(void)
     return 0;
 }
 
+#ifdef OF_TEST_BRIDGE
+int main(int argc,char **argv)
+{
+    (void)argv;
+    if (argc==2) return test_bridge();
+#else
 int main(void)
 {
+#endif
     of_agc_config config={.abi=OF_AGC_ABI};
     CHECK(!queries());
     CHECK(!profiles());

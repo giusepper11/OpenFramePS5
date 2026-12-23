@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 #define OF_AGC_ABI 1u
-#define OF_AGC_VERSION "0.3.0"
+#define OF_AGC_VERSION "0.4.0"
 enum of_agc_layout {
     OF_AGC_LINEAR_FP16, OF_AGC_RX_PQ10, OF_AGC_RX_FP16, OF_AGC_SDR8
 };

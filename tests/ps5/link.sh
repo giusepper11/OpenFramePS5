@@ -222,6 +222,7 @@ if [[ ${OF_NATIVE_LAB:-56} == 76 ]]; then
     flags=(-DLAB_VIEWER -DLAB_SCENE68 -DLAB_ASYNC69 -DLAB_TILED71 -DLAB_SCENE76 -I"$FGNG_SOURCE/gpu"
            -DSP_PS5 -DOF_ENABLE_RADV -I"$src/../../include" -I"$driver/include"
            -I"$src/../../src/radv" -I"$out/sdk/include" -I"$out")
+    if [[ ${OF_SOURCE79:-0} == 1 ]]; then flags+=(-DLAB_SOURCE79); fi
     if [[ $profile == lab-hangar ]]; then flags+=(-DSP_HANGAR); fi
     for stage in vert frag; do
         "${GLSLANG_VALIDATOR:-glslangValidator}" -V --target-env vulkan1.2 \
@@ -235,7 +236,7 @@ if [[ ${OF_NATIVE_LAB:-56} == 76 ]]; then
             -c "$source_file" -o "$out/$unit.o"
         objects+=("$out/$unit.o")
     done
-    objects+=("$out/sdk/lib/libopenframe_agc.a")
+    objects+=("$out/sdk/lib/libopenframe_agc.a" "$out/sdk/lib/libopenframe_source.a")
 elif [[ ${OF_NATIVE_LAB:-56} == 73 ]]; then
     bash "$src/../../sdk/build.sh" "$root" "$out/sdk"
     compare_flags=()
@@ -693,7 +694,11 @@ if [[ $standalone == 0 ]]; then cp "$archive" "$out/"; fi
         else echo "Present Lab: v64 standalone AGC UHD PQ Flow33 compact65=${OF_COMPACT65:-0} private local use only"
         fi
     elif [[ ${OF_NATIVE_LAB:-56} == 76 ]]; then
-        echo "Present Lab 76 $profile RADV SDR AGC SDK Flow33/50 private local use only"
+        if [[ ${OF_SOURCE79:-0} == 1 ]]; then
+            echo "Present Lab 79 $profile RADV SDR AGC SDK Flow33 private local use only"
+        else
+            echo "Present Lab 76 $profile RADV SDR AGC SDK Flow33/50 private local use only"
+        fi
     elif [[ ${OF_NATIVE_LAB:-56} == 73 ]]; then
         echo "Present Lab: v73 AGC SDK 1080p SDR Flow 33 GPL-3.0-or-later private local use only"
     elif [[ ${OF_NATIVE_LAB:-56} == 60 ]]; then

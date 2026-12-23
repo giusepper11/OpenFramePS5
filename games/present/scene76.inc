@@ -55,6 +55,9 @@ static int show76(display *d,unsigned slot,void *p)
            send_batch(&b) && wait_batch(&b);
 }
 
+#ifdef LAB_SOURCE79
+#include "source79.inc"
+#else
 static int generate76(unsigned id)
 {
     if (of_agc_submit_frame(id%2,id,1)) return 0;
@@ -158,3 +161,4 @@ int main(void)
     sceSystemServiceLoadExec("exit",NULL);
     for (;;) sceKernelUsleep(250000);
 }
+#endif
