@@ -13,7 +13,12 @@ while your Vulkan renderer keeps control of the queue, HUD and presentation.
 Both images are generated frames captured on PS5. Open either for the 4K JPEG.
 [Capture details and credits](docs/media/README.md)
 
-## Native AGC SDK 0.3 preview
+## Native AGC SDK 0.4 preview
+
+[Lab 79](docs/handoff-0.4.md) used two existing Hangar RT color images
+on PS5 at 1080p SDR. Flow 33 X2 sustained 59.94 displayed FPS over 9,000
+pairs at 29.97 real FPS with 24 MiB of tracked incremental GPU memory.
+The renderer retained its existing BGRA presentation pass.
 
 The [C99 AGC SDK](sdk/README.md) generates a single X2 midpoint from
 caller-owned 1080p, 1440p or 4K surfaces in SDR or HDR. Query the profile
@@ -75,6 +80,8 @@ research into doubling the display frame rate (X2) in GTA VI on PS5.
 
 Our [FGNG compatibility audit](games/present/fgng-audit.md) separates
 third-party reports from what we verified on our PS5.
+
+[Completed color source](docs/frame-source.md) · [AGC integration and Lab 79 results](docs/handoff-0.4.md)
 
 ## Further reading
 
