@@ -26,11 +26,15 @@ struct native_recorder {
     uint64_t fixed_gpu;
     uint64_t session, sequence, pending_session, pending_sequence;
     unsigned ready, pending, valid;
+#ifdef LAB_SDK72
+    uint64_t split_stamp;
+#endif
 #ifdef LAB_AGC_V3
     struct native_barrier_stats stats;
 #endif
 #ifdef LAB_AGC_BARRIERS
     struct native_barrier_plan barriers;
+    unsigned local_acquire;
 #endif
 };
 

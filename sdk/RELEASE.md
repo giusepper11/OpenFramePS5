@@ -1,11 +1,19 @@
-OpenFrame v0.2.0 introduces the experimental **native AGC SDK, ABI 1**, for cooperating PS5 homebrew renderers.
+# OpenFrame 0.3.0 · Experimental preview
 
-- Generate a single 4K HDR midpoint from linear or uncompressed 64 KiB R_X RGBA16F endpoints.
-- Supply your own allocator, control history and generation, and handle bypass and uncertain completion explicitly.
-- Reproduce the Hangar RT and Sponza runs and compare sample signatures against the linear baseline.
+The native AGC SDK keeps ABI 1 and adds fixed profiles for 1080p, 1440p and 4K in SDR and HDR. Flow 33 supports all six profiles. Flow 50 is opt-in for 1080p SDR. Reopen the session to change flow.
 
-Both scenes completed 30-minute runs on PS5. Hangar RT reached 39.79 fps with uneven presentation intervals and visible midpoint differences during fast occlusion. Sponza reached 59.94 fps. Each client tracked 170 MiB outside the display and scene allocations, including 128 MiB of shared input surfaces.
+- Query GPU memory and surface requirements before initialization. Fixed Flow 33 sessions reserve 14, 18 and 32 MiB respectively. Flow 50 reserves 20 MiB. Application surfaces are separate.
+- Read GPU timings for the history seed, real frame and added frame separately.
+- Integrate the C99 SDK independently of the test renderers and game adapters.
 
-Start with [the SDK guide](https://github.com/giusepper11/OpenFramePS5/blob/v0.2.0/sdk/README.md) and [the PS5 report](https://github.com/giusepper11/OpenFramePS5/blob/v0.2.0/games/present/surface70-72.md).
+## PS5 results
 
-The attached ZIP contains selected SDK sources and local build instructions. The native component is GPL-3.0-or-later and remains separate from the MIT library. The build requires the pinned external tools and locally prepared private shader inputs. The release excludes the generated library, proprietary packs, scene assets and console images. SDR and other resolutions use caller fallback. Arbitrary tiled or compressed render targets are unsupported.
+In short 1080p SDR runs, Hangar RT and Sponza reached 59.94 confirmed FPS with both flows. Flow 50 averaged 3.42 and 3.39 ms per generated pair and reduced sampled RGB error by 21% and 22% against rendered midpoints.
+
+All six synthetic Flow 33 profiles reached 59.94 FPS. Generation stayed below 4 ms at 1080p and 1440p. At 4K it averaged 4.97 ms in SDR and 5.20 ms in HDR. The matrix used an HDR-enabled display. These measurements exclude scene production and presentation from GPU generation time. Sustained testing and SDR-only display validation remain open.
+
+See the [SDK guide](https://github.com/giusepper11/OpenFramePS5/blob/v0.3.0/sdk/README.md), [3D comparison](https://github.com/giusepper11/OpenFramePS5/blob/v0.3.0/games/present/surface76.md) and [profile matrix](https://github.com/giusepper11/OpenFramePS5/blob/v0.3.0/games/present/surface78.md).
+
+## Download
+
+Verify the attached source ZIP with SHA256SUMS.txt. The optional AGC component is GPL-3.0-or-later and separate from the MIT library. Building it requires the pinned toolchain and locally prepared private shader inputs. The ZIP excludes compiled libraries, proprietary packs, scene assets and console images.

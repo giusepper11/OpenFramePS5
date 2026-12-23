@@ -16,7 +16,9 @@ extern "C" {
 #define OF66_TILED_64KB_RX_PQ10 OF_AGC_RX_PQ10
 typedef of_agc_surface of66_surface;
 typedef of_agc_stats of66_stats;
-int of66_configure(const of_agc_config *);
+int of66_configure(const of_agc_config *,const of_agc_profile *);
+int of66_requirements(const of_agc_profile *,of_agc_requirements *);
+of_agc_telemetry of66_telemetry(void);
 int of66_external(const of66_surface *);
 #else
 enum of66_layout { OF66_LINEAR_RGBA16F, OF66_TILED_64KB_RX_PQ10 };

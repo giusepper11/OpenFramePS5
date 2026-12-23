@@ -32,7 +32,7 @@ extern int scePadOpen(int,int,int,const void *);
 extern int scePadReadState(int,void *);
 extern int scePadClose(int);
 
-#if !defined(LAB_TEST_PLATFORM) && (!defined(LAB_HDR64) || defined(LAB_SCENE68))
+#if !defined(LAB_SDR73) && !defined(LAB_TEST_PLATFORM) && (!defined(LAB_HDR64) || defined(LAB_SCENE68))
 int __wrap_mkstemp(char *path) { return ps5_mkstemps(path,0); }
 ssize_t __wrap_readlink(const char *path, char *buffer, size_t size)
 {
@@ -146,7 +146,13 @@ static int close_display(display *d)
     return !d->allocated || checked("release",sceKernelReleaseDirectMemory(d->physical,d->bytes));
 }
 
-#ifdef LAB_HDR63
+#ifdef LAB_SCENE76
+#include "scene76.inc"
+#elif defined(LAB_PROFILE78)
+#include "profile78.inc"
+#elif defined(LAB_SDR73)
+#include "sdr73.inc"
+#elif defined(LAB_HDR63)
 #include "hdr63.inc"
 #elif defined(LAB_VIDEO46)
 int main(void)

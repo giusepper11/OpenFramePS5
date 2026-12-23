@@ -65,7 +65,7 @@ fi
 credit=credits_license.txt
 if [[ $1 == hangar ]]; then credit=LICENSE.md; fi
 [[ -s $3 && -s $4/$credit ]] || { echo "Missing scene or credits" >&2; exit 2; }
-if [[ ${OF_SCENE68:-0} == 1 ]]; then
+if [[ ${OF_SCENE68:-0} == 1 || ${OF_NATIVE_LAB:-0} == 76 ]]; then
     python3 - "$1" "$3" <<'PY'
 import struct, sys
 with open(sys.argv[2], "rb") as scene:

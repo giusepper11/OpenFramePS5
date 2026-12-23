@@ -99,3 +99,34 @@
 - [x] 16.1 Implement absolute synthetic deadlines and test publication gap thresholds.
 - [x] 16.2 Validate window order, X2 history, interval counts and recovery telemetry.
 - [x] 16.3 Measure both schedules on PS5 and compare return-to-30 windows.
+
+## 17. Native AGC SDK profiles
+
+- [x] 17.1 Support 1080p, 1440p and UHD SDR and HDR graphs with matching surface validation and history reset.
+- [x] 17.2 Test all six profiles and both HDR input layouts with synthetic host descriptors.
+- [ ] 17.3 Verify output color, edges, frame pacing and profile transitions on PS5 for the new profiles.
+
+## 18. AGC 0.3 profile budgets and telemetry
+
+- [x] 18.1 Query profile requirements and enforce fixed-session budgets without changing the flexible entry point.
+- [x] 18.2 Specify full-range SDR and expose GPU list timestamps and allocation counters.
+- [x] 18.3 Build the standalone 1080p SDR cooperating renderer and test the window analyzer with synthetic logs.
+- [x] 18.4 Measure 30-to-60 cadence, image samples and recovery on PS5.
+
+## 19. Reduce 1080p SDR real-list time
+
+- [x] 19.1 Test internal compute dependencies and separate independent motion scratch images.
+- [x] 19.2 Compare two windows per variant on PS5, including timing tails and confirmed flips.
+- [x] 19.3 Compare full midpoint fingerprints for motion, HUD, gradients, color and a cut.
+
+## 20. Compare 1080p SDR Flow 50
+
+- [x] 20.1 Build and validate the Flow 50 graph with independent scratch storage and local acquires.
+- [x] 20.2 Test profile selection, unsupported configurations, memory and history resets.
+- [x] 20.3 Compare timing, confirmed cadence and sampled midpoint quality at two speeds on PS5.
+
+## 21. Compare 3D scenes and tiled profiles
+
+- [x] 21.1 Compare 1080p SDR Flow 33 and 50 with rendered half steps in Hangar RT and Sponza.
+- [x] 21.2 Extend independent scratch, internal alignment and local acquires across Flow 33 profiles.
+- [x] 21.3 Measure tiled SDR and HDR generation and confirmed cadence at each supported resolution on PS5.

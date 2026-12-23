@@ -18,11 +18,12 @@ mkdir -- "$2"
 out=$(realpath "$2")
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-export OF_COMPACT65=1 OF_NATIVE_LAB=64 OF_HDR_PACKS="$tmp"
+export OF_SDK72=1 OF_COMPACT65=1 OF_NATIVE_LAB=64 OF_HDR_PACKS="$tmp"
 unset OF_SCENE68 OF_TILED71
 FGNG_SHADER_KIT="$OF_NGP_KIT" bash "$native/convert55.sh" "$tmp"
 python3 -B "$native/embed.py" "$OF_NGP_KIT" "$tmp"
 cc=(sh "$root/tooling/prospero-clang18" -O2 -ffunction-sections -fdata-sections -std=c99 -Wall -Wextra -Werror)
+if [[ ${OF_COMPARE74:-0} == 1 ]]; then cc+=(-DLAB_COMPARE74); fi
 for source in "$native"/{runtime66,recorder}.c "$FGNG_SOURCE"/gpu/{ng_graph,ng_gpu_words}.c "$sdk/agc.c"; do
     unit=$(basename "$source" .c)
     "${cc[@]}" -DLAB_AGC_V3 -DLAB_AGC_BARRIERS -DLAB_SDK72 -I"$sdk/include" -I"$native" \

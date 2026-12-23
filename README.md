@@ -13,10 +13,15 @@ while your Vulkan renderer keeps control of the queue, HUD and presentation.
 Both images are generated frames captured on PS5. Open either for the 4K JPEG.
 [Capture details and credits](docs/media/README.md)
 
-## Native AGC SDK preview
+## Native AGC SDK 0.3 preview
 
-The [C99 AGC SDK](sdk/README.md) accepts caller-owned 4K HDR surfaces
-and generates a single X2 midpoint. See the [hardware report](games/present/surface70-72.md)
+The [C99 AGC SDK](sdk/README.md) generates a single X2 midpoint from
+caller-owned 1080p, 1440p or 4K surfaces in SDR or HDR. Query the profile
+before allocation and read GPU timings after generation. See the
+[synthetic Flow comparison](games/present/surface75.md),
+[1080p SDR scene comparison](games/present/surface76.md),
+[Flow 33 profile matrix](games/present/surface78.md) and the earlier
+[4K HDR hardware report](games/present/surface70-72.md)
 for Hangar RT and Sponza. This separate GPL-3.0-or-later component needs
 local shader inputs. The MIT Vulkan library and its installation stay independent.
 

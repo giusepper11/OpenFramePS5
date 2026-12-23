@@ -491,7 +491,9 @@ static int rotor_mesh(sp_renderer *r)
     return ok;
 }
 
-#ifdef LAB_SCENE68
+#ifdef LAB_SCENE76
+enum { SP_COLORS=1, SP_COLOR_BYTES=4 };
+#elif defined(LAB_SCENE68)
 enum { SP_COLORS=1, SP_COLOR_BYTES=8 };
 #else
 enum { SP_COLORS=8, SP_COLOR_BYTES=4 };
@@ -504,6 +506,9 @@ enum { SP_COLORS=8, SP_COLOR_BYTES=4 };
 static int targets(sp_renderer *r)
 {
     VkFormat color=SP_COLOR_BYTES==8?VK_FORMAT_R16G16B16A16_SFLOAT:VK_FORMAT_B8G8R8A8_SRGB, depth=VK_FORMAT_D32_SFLOAT;
+#ifdef LAB_SCENE76
+    color=VK_FORMAT_R8G8B8A8_SRGB;
+#endif
 #ifdef LAB_ASYNC69
     if (!linear69(r,&r->color,0) || !linear69(r,&r->inputs[0],1) ||
 #else

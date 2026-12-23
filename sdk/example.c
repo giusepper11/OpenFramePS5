@@ -5,8 +5,18 @@
  * Adapt the budget and allocation callbacks to the platform. */
 int example_open(const of_agc_surface surfaces[3])
 {
-    const of_agc_config config={.abi=OF_AGC_ABI,.budget=40ull*1024*1024};
-    int rc=of_agc_initialize(&config);
+    if (!surfaces) return OF_AGC_INVALID;
+    int sdr=surfaces[0].layout==OF_AGC_SDR8;
+    const of_agc_profile profile={
+        surfaces[0].width,surfaces[0].height,33,surfaces[0].layout,surfaces[2].layout,
+        sdr?OF_AGC_BT709:OF_AGC_BT2020,sdr?OF_AGC_SRGB:OF_AGC_LINEAR,
+        sdr?OF_AGC_SRGB:OF_AGC_PQ,OF_AGC_FULL
+    };
+    of_agc_requirements required;
+    int rc=of_agc_query(&profile,&required);
+    if (rc) return rc;
+    const of_agc_config config={.abi=OF_AGC_ABI,.budget=required.peak_bytes};
+    rc=of_agc_initialize_profile(&config,&profile);
     if (rc) return rc;
     for (unsigned slot=0;slot<3;slot++) {
         rc=of_agc_register_surface(slot,&surfaces[slot]);

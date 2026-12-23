@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <string.h>
 #include "recorder.h"
+#ifdef LAB_SDK72
+#include "gpu_timestamp.h"
+#endif
 
 #if defined(LAB_AGC_BARRIERS) && !defined(LAB_AGC_V3)
 #error Dependency scheduling requires LAB_AGC_V3
@@ -27,6 +30,24 @@ int native_open(struct native_recorder *r, const void *pack, uint64_t bytes,
 }
 
 #ifdef LAB_AGC_BARRIERS
+/* GFX10 compute dependency within one submission. The preceding layer
+ * ends with CS_PARTIAL_FLUSH. Invalidate GLV and GL1 before the next
+ * layer, as in Mesa 1ba9874f, gfx10_cs_emit_cache_flush and
+ * ac_emit_cp_acquire_mem. Keep the encoder's fence at each list entry. */
+static int acquire_layer(struct ng_words *out)
+{
+    static const uint32_t packet[] = {
+        0xc0065800u, 0, 0xffffffffu, 0xff, 0, 0, 10, (1u << 8) | (1u << 9)
+    };
+    if (out->overflow || out->end - out->at < 8) {
+        out->overflow = 1;
+        return 0;
+    }
+    memcpy(out->at, packet, sizeof packet);
+    out->at += 8;
+    return 1;
+}
+
 static int emit_scheduled(struct native_recorder *r, uint32_t i, struct ng_words *out, unsigned *flushes)
 {
     struct ng_graph *graph = &r->graph;
@@ -43,9 +64,14 @@ static int emit_scheduled(struct native_recorder *r, uint32_t i, struct ng_words
      * the original pass and its original successor. The successor is
      * restored before the next emission. Keep the encoder's binding offsets
      * and final flush if this pass was last in the original list. */
+    int fence = r->barriers.first[slot];
+    if (fence && r->local_acquire && !added && i) {
+        if (!acquire_layer(out)) return -1;
+        fence = 0;
+    }
     uint8_t original = graph->pass_flags[pass];
     graph->pass_flags[pass] = (uint8_t)((original & ~NG_GRAPH_BARRIER) |
-        (r->barriers.first[slot] ? NG_GRAPH_BARRIER : 0));
+        (fence ? NG_GRAPH_BARRIER : 0));
     int original_last = pass + 1 == end;
     uint8_t next = original_last ? 0 : graph->pass_flags[pass + 1];
     if (!original_last) graph->pass_flags[pass + 1] &= (uint8_t)~NG_GRAPH_BARRIER;
@@ -90,6 +116,10 @@ int native_record(struct native_recorder *r, uint64_t session, uint64_t sequence
     unsigned flushes = 0;
 #endif
     for (uint32_t i = 0; i < count; ++i) {
+#ifdef LAB_SDK72
+        if (r->split_stamp && i==r->graph.frame_real)
+            agc_emit_timestamp(&out,r->split_stamp);
+#endif
 #ifdef LAB_AGC_BARRIERS
         if (emit_scheduled(r, i, &out, &flushes)) {
 #else

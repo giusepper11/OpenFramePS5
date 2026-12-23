@@ -16,6 +16,7 @@ elif [[ $# == 6 && ( $5 == --sponza || $5 == --hangar || $5 == --lab-hangar || $
         [[ $profile == lab-sponza && ( ${OF_SURFACE17:-0} == 1 || ${OF_SCENE68:-0} == 1 ) ]] || exit 2
         title=PPSA99321
     fi
+    if [[ ${OF_NATIVE_LAB:-0} == 76 && $profile == lab-* ]]; then title=PPSA99320; fi
     scene=$(realpath "$6")
 elif [[ $# != 4 ]]; then
     echo "usage: bash tests/ps5/stage.sh PS5_Vulkan LINK_DIR AMD_TREE NEW_OUTPUT_DIR" >&2
@@ -117,6 +118,8 @@ if title == "PPSA99319":
     content, name = "OPENFRAMEHANGAR1", "OpenFrame Hangar RT"
 if title == "PPSA99320":
     content, name = "OPENFRAMEPRESENT", "OpenFrame Present Lab"
+    if os.environ.get("OF_PROFILE78") == "1":
+        data["attribute"] |= 0x20000000
 if title == "PPSA99321":
     content, name = "OPENFRAMELABHANG", "Present Lab 4 - Hangar RT"
     if os.environ.get("OF_SURFACE63") == "1":

@@ -21,6 +21,8 @@ elif sys.argv[4:] in (["lab-hangar"], ["lab-sponza"], ["lab-sponza-hangar-slot"]
     identity = (("PPSA99321", "OPENFRAMELABHANG", "Present Lab 4 - Hangar RT") if hangar_slot else
                 ("PPSA99322", "OPENFRAMELABSPON", "Present Lab 4 - Sponza"))
     notice = app / "licenses" / ("Hangar.md" if hangar else "Sponza.txt")
+    if os.environ.get("OF_NATIVE_LAB") == "76":
+        identity = ("PPSA99320", "OPENFRAMEPRESENT", "OpenFrame Present Lab")
     if not (app / "scene.bin").stat().st_size or not notice.stat().st_size:
         raise SystemExit("Missing viewer asset or credit")
 elif sys.argv[4:] == ["present"]:

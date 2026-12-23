@@ -472,14 +472,62 @@ The optional GPL C99 SDK SHALL expose a versioned public header and a separately
 - **WHEN** the caller supplies two ready UHD BT.2020 FP16 images with matching linear or uncompressed 64 KiB R_X layout and a retired tiled PQ10 output
 - **THEN** the runtime consumes their addresses directly and generates a midpoint without a staging copy
 
+#### Scenario: Matching SDR and HDR profiles
+- **WHEN** all three slots match at 1920×1080, 2560×1440 or 3840×2160
+- **THEN** the SDK SHALL select a same-size graph for tiled RGBA8 SDR in all slots or matching linear or tiled FP16 HDR inputs with tiled PQ10 output
+- **AND** mixed profiles, invalid pitches and undersized surfaces including tile padding are rejected before submission
+
+#### Scenario: Profile switch
+- **WHEN** a flexible session clears surfaces and registers a new profile
+- **THEN** the SDK retains the enable state, drops prior history and requires two fresh inputs before generating
+
 #### Scenario: Bypass and recovery
-- **WHEN** the caller disables generation, changes to SDR or a different resolution, loses an input or reports a busy output
+- **WHEN** the caller disables generation, requests an unsupported size, loses an input or reports a busy output
 - **THEN** the API can bypass generation and the caller presents real frames while rebuilding history
 - **AND** uncertain GPU completion prevents reuse and shutdown
+
+#### Scenario: Allocation-free capability query
+- **WHEN** a serialized caller queries a resolution, layout pair, primaries, range, transfer functions and flow before initializing AGC
+- **THEN** the SDK SHALL return aligned runtime storage by owner and required surface capacities, pitches and alignments without allocating GPU memory
+- **AND** Flow 33 supports full-range BT.709 sRGB RGBA8 or linear BT.2020 FP16 to PQ10
+
+#### Scenario: Opt-in Flow 50
+- **WHEN** a caller queries and opens a fixed Flow 50 profile
+- **THEN** only 1920×1080 full-range BT.709 sRGB tiled RGBA8 SHALL be supported, with 20 MiB of aligned runtime storage
+- **AND** history resets and queries of other profiles SHALL preserve the selected flow until shutdown
+- **AND** the flexible session SHALL retain Flow 33
+
+#### Scenario: Paired quality and performance
+- **WHEN** the 1080p SDR comparison runs on PS5
+- **THEN** the client SHALL alternate Flow 33 and 50, measure confirmed display intervals and GPU times, and compare generated RGB to rendered half-step samples outside the timed windows
+
+#### Scenario: Profile-sized session
+- **WHEN** a caller opens a fixed profile
+- **THEN** the SDK SHALL reject insufficient budgets before allocation and restrict registration to the queried profile
+- **AND** steady-state generation SHALL require no additional allocations
+
+#### Scenario: Independent measurement
+- **WHEN** a pair completes
+- **THEN** the SDK SHALL report the newer sequence, allocation and bypass counts and available GPU times for seed, real and added work
+- **AND** the cooperating 1080p SDR renderer SHALL count confirmed flips separately and preserve the input mappings on uncertain completion
+
+#### Scenario: Optimized 1080p SDR graph
+- **WHEN** a caller selects 1920×1080 SDR at Flow 33
+- **THEN** the fixed session SHALL report 14 MiB of aligned runtime mappings and preserve Flow 33 and phase 0.5 throughout generation
+- **AND** the comparison client SHALL check full tiled midpoint fingerprints against the reference outside timed presentation
 
 #### Scenario: Independent clients
 - **WHEN** Hangar RT and Sponza use the public API in a sustained run
 - **THEN** they check resource accounting, reset history between windows and report sampled output signatures, confirmed flips and release status
+
+#### Scenario: Tiled Flow 33 matrix
+- **WHEN** the lab opens fixed SDR and HDR sessions at 1080p, 1440p and 2160p
+- **THEN** SDK GPU mappings SHALL total 14, 18 and 32 MiB respectively
+- **AND** the lab SHALL report generation spans separately from confirmed flip intervals and check neutral output levels
+
+#### Scenario: 1080p SDR scene comparison
+- **WHEN** the renderer replays the same camera path at Flow 33 and Flow 50
+- **THEN** the lab SHALL measure confirmed cadence and compare sampled generated pixels with separately rendered half steps outside the timed window
 
 #### Scenario: Hangar motion control
 - **WHEN** the separate comparison run replays the camera without interpolation

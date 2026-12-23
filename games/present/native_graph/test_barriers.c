@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include "recorder.h"
 
-enum { WIDTH = 3840, HEIGHT = 2160, WORDS = 65536 };
+enum { WORDS = 65536 };
 static struct native_recorder recorder;
 static uint32_t commands[WORDS];
 
@@ -59,7 +59,13 @@ static unsigned verify_stream(struct ng_graph *g, size_t words, unsigned first_b
         original_words += ng_graph_list_words(g, index, 0);
         for (unsigned slot = list->first_pass; slot < end; ++slot) {
             unsigned pass = recorder.barriers.pass[slot];
-            if (recorder.barriers.first[slot]) {
+            if (recorder.local_acquire && !i && slot!=list->first_pass &&
+                recorder.barriers.first[slot]) {
+                const uint32_t acquire[]={0xc0065800,0,0xffffffff,255,0,0,10,0x300};
+                assert(offset>=2 && commands[offset-1]==0x407 && offset+8<=words);
+                assert(!memcmp(commands+offset,acquire,sizeof acquire));
+                offset+=8;
+            } else if (recorder.barriers.first[slot]) {
                 uint32_t expected[NG_BARRIER_WORDS];
                 struct ng_words out = { expected, expected + NG_BARRIER_WORDS, 0 };
                 ng_emit_barrier(&out, recorder.fixed_gpu, ++barrier);
@@ -100,14 +106,19 @@ int main(int argc, char **argv)
     assert(size > 0 && size <= 16 * 1024 * 1024 && !fseek(file, 0, SEEK_SET));
     void *pack = malloc((size_t)size);
     assert(pack && fread(pack, 1, (size_t)size, file) == (size_t)size && !fclose(file));
-    assert(native_open(&recorder, pack, (uint64_t)size, WIDTH, HEIGHT, 65536));
+    unsigned width=3840,height=2160;
+    if (!native_open(&recorder, pack, (uint64_t)size, width, height, 65536)) {
+        width=1920; height=1080;
+        assert(native_open(&recorder,pack,(uint64_t)size,width,height,4096));
+        recorder.local_acquire=1;
+    }
     struct ng_graph *g = &recorder.graph;
     for (unsigned i = 0; i < g->pack->list_count; ++i) verify_order(g, g->lists + i);
     uint8_t *fixed = calloc(1, (size_t)g->fixed_bytes);
     uint64_t gpu = ((uint64_t)g->address32_hi << 32) | 0x100000u;
     assert(fixed && native_place(&recorder, fixed, gpu, 0x1000000000ull));
     struct ng_image a, b, out;
-    assert(!ng_image_linear(&a, NG_FMT_RGBA8, WIDTH, HEIGHT));
+    assert(!ng_image_linear(&a, NG_FMT_RGBA8, width, height));
     a.address = 0x2000000000ull;
     b = out = a;
     b.address = 0x2100000000ull;

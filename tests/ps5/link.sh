@@ -38,9 +38,11 @@ if [[ -n ${OF_SCENE68:-} ]]; then
        ( $2 == --lab-sponza && ${OF_LAB17_HANGAR_SLOT:-0} == 1 ) ) ]] || exit 2
 fi
 standalone=0
-case ${OF_NATIVE_LAB:-56} in 60|64) standalone=1 ;; esac
+case ${OF_NATIVE_LAB:-56} in 60|64|73) standalone=1 ;; esac
 case ${OF_NATIVE_LAB:-56} in
     56) ;;
+    76) [[ $2 == --lab-hangar || $2 == --lab-sponza ]] || exit 2 ;;
+    73) [[ $2 == --present && -z ${OF_SCENE68:-} ]] || exit 2 ;;
     64)
         [[ ( ${2:-} == --lab-hangar || -n ${OF_SCENE68:-} ) && -n ${OF_HDR_PACKS:-} && -n ${OF_NGP_KIT:-} &&
            -z ${OF_AUTO51:-} && ${OF_NATIVE56:-0} == 0 && ${OF_AGC14:-0} == 0 ]] || exit 2
@@ -213,7 +215,40 @@ PY
     objects+=("$install/lib/libopenframe-radv.a")
 }
 
-if [[ $standalone == 1 ]]; then
+if [[ ${OF_NATIVE_LAB:-56} == 76 ]]; then
+    game="$src/../../games/present"
+    bash "$src/../../sdk/build.sh" "$root" "$out/sdk"
+    FGNG_SHADER_KIT="$OF_NGP_KIT" bash "$game/native_graph/convert55.sh" "$out"
+    flags=(-DLAB_VIEWER -DLAB_SCENE68 -DLAB_ASYNC69 -DLAB_TILED71 -DLAB_SCENE76 -I"$FGNG_SOURCE/gpu"
+           -DSP_PS5 -DOF_ENABLE_RADV -I"$src/../../include" -I"$driver/include"
+           -I"$src/../../src/radv" -I"$out/sdk/include" -I"$out")
+    if [[ $profile == lab-hangar ]]; then flags+=(-DSP_HANGAR); fi
+    for stage in vert frag; do
+        "${GLSLANG_VALIDATOR:-glslangValidator}" -V --target-env vulkan1.2 \
+            --vn "sp_$stage" -o "$out/sp_$stage.h" "$game/../${profile#lab-}/${profile#lab-}.$stage"
+    done
+    objects=()
+    for unit in app viewer camera scene render; do
+        source_file="$game/../sponza/$unit.c"
+        if [[ $unit == viewer || $unit == app ]]; then source_file="$game/$unit.c"; fi
+        target_cc -std=c99 -Wall -Wextra -Werror -fno-math-errno "${flags[@]}" \
+            -c "$source_file" -o "$out/$unit.o"
+        objects+=("$out/$unit.o")
+    done
+    objects+=("$out/sdk/lib/libopenframe_agc.a")
+elif [[ ${OF_NATIVE_LAB:-56} == 73 ]]; then
+    bash "$src/../../sdk/build.sh" "$root" "$out/sdk"
+    compare_flags=()
+    if [[ ${OF_PROFILE78:-0} == 1 ]]; then compare_flags+=(-DLAB_PROFILE78 -DLAB_VIDEO46); fi
+    if [[ ${OF_COMPARE74:-0} == 1 ]]; then compare_flags+=(-DLAB_COMPARE74); fi
+    if [[ ${OF_COMPARE75:-0} == 1 ]]; then
+        [[ ${OF_COMPARE74:-0} == 0 ]] || exit 2
+        compare_flags+=(-DLAB_COMPARE75)
+    fi
+    target_cc -std=c99 -Wall -Wextra -Werror -DLAB_SDR73 "${compare_flags[@]}" -I"$out/sdk/include" \
+        -c "$src/../../games/present/app.c" -o "$out/app.o"
+    objects=("$out/app.o" "$out/sdk/lib/libopenframe_agc.a")
+elif [[ $standalone == 1 ]]; then
     game="$src/../../games/present"
     entry=("$game"/native_graph/{standalone60,init59}.c)
     if [[ $OF_NATIVE_LAB == 64 ]]; then
@@ -657,6 +692,10 @@ if [[ $standalone == 0 ]]; then cp "$archive" "$out/"; fi
         if [[ -n ${OF_SCENE68:-} ]]; then echo "Present Lab ${OF_ASYNC69:+async69 }scene68 $profile RADV FP16 + AGC Flow33 private local use only"
         else echo "Present Lab: v64 standalone AGC UHD PQ Flow33 compact65=${OF_COMPACT65:-0} private local use only"
         fi
+    elif [[ ${OF_NATIVE_LAB:-56} == 76 ]]; then
+        echo "Present Lab 76 $profile RADV SDR AGC SDK Flow33/50 private local use only"
+    elif [[ ${OF_NATIVE_LAB:-56} == 73 ]]; then
+        echo "Present Lab: v73 AGC SDK 1080p SDR Flow 33 GPL-3.0-or-later private local use only"
     elif [[ ${OF_NATIVE_LAB:-56} == 60 ]]; then
         echo "Present Lab: v60 synthetic standalone AGC"
     elif [[ $profile == present ]]; then
@@ -736,6 +775,12 @@ if [[ ${OF_NATIVE_LAB:-56} == 64 ]]; then
     if [[ ${OF_COMPACT65:-0} == 1 ]]; then extra+=(flow65.ngp packed65.{spv,ngs}); fi
     if [[ ${OF_RUNTIME67:-0} == 1 ]]; then extra+=(libopenframe-agc66.a runtime66.h); fi
     if [[ -n ${OF_SCENE68:-} ]]; then archives=(libvulkan_radeon.ps5.a); extra+=(sp_vert.h sp_frag.h runtime.imports); fi
+elif [[ ${OF_NATIVE_LAB:-56} == 76 ]]; then
+    archives+=(sdk/lib/libopenframe_agc.a)
+    extra=(sdk/include/openframe/agc.h sp_vert.h sp_frag.h convert55.h swap76.spv swap76.ngs)
+elif [[ ${OF_NATIVE_LAB:-56} == 73 ]]; then
+    archives=(sdk/lib/libopenframe_agc.a)
+    extra=(sdk/include/openframe/agc.h)
 elif [[ ${OF_NATIVE_LAB:-56} == 60 ]]; then
     archives=()
     extra=(agc_private.h convert55.h {in1080,in1440,in2160,out1080,out1440,out2160,real}.{spv,ngs}

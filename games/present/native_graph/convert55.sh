@@ -28,6 +28,7 @@ compile() {
     fi
     shift
     local source_path="$dir/$source_file"
+    if [[ $name == swap76 ]]; then source_path="$dir/swap76.comp"; fi
     if [[ $name == packed65 ]]; then source_path="$out/packed65.comp"; fi
     "${glslang[@]}" -V --target-env vulkan1.1 -I"$dir/.." "$@" \
         -o "$out/$name.raw.spv" "$source_path"
@@ -40,9 +41,21 @@ compile() {
 
 if [[ ${OF_NATIVE_LAB:-56} == 64 ]]; then
     if [[ ${OF_COMPACT65:-0} == 1 ]]; then
-        python3 -B "$dir/pack65.py" prepare "$kit" "$out"
-        compile packed65
-        python3 -B "$dir/pack65.py" assemble "$kit" "$out"
+        build_profile() {
+            local out=$1
+            mkdir -p "$out"
+            python3 -B "$dir/pack65.py" prepare "$kit" "$out" ${2:+"$2"}
+            compile packed65
+            python3 -B "$dir/pack65.py" assemble "$kit" "$out"
+        }
+        if [[ ${OF_SDK72:-0} == 1 ]]; then
+            for height in 1080 1440 2160; do
+                build_profile "$out/profile$height" "$height"
+            done
+            cp "$out/profile2160"/{packed65.spv,packed65.ngs,flow65.ngp} "$out/"
+        else
+            build_profile "$out"
+        fi
         compile scene63 -DLAB_COMPACT65
         compile summary -DLAB_HDR63 -DLAB_COMPACT65 ${OF_SCENE68:+-DLAB_SCENE68} ${OF_TILED71:+-DLAB_TILED71}
     else
@@ -52,6 +65,8 @@ if [[ ${OF_NATIVE_LAB:-56} == 64 ]]; then
     compile in2160 -DLAB_HDR63 -DINPUT64
     compile out2160 -DLAB_HDR63 ${OF_TILED71:+-DLAB_TILED71}
     compile real -DLAB_HDR63 -DREAL64
+elif [[ ${OF_NATIVE_LAB:-56} == 76 ]]; then
+    compile swap76
 else
 for height in 1080 1440 2160; do
     width=$((height * 16 / 9))
@@ -69,6 +84,8 @@ import os
 
 out = Path(sys.argv[1])
 names = ("in1080", "in1440", "in2160", "out1080", "out1440", "out2160", "real")
+if os.environ.get("OF_NATIVE_LAB") == "76":
+    names = ("swap76",)
 if os.environ.get("OF_NATIVE_LAB") == "64":
     names = ("scene63", "in2160", "out2160", "real", "summary")
 lines = ["#ifndef OPENFRAME_CONVERT55_H", "#define OPENFRAME_CONVERT55_H", ""]

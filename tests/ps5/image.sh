@@ -33,6 +33,10 @@ elif [[ $# != 1 ]]; then
     echo "usage: bash tests/ps5/image.sh STAGE_DIR" >&2
     exit 2
 fi
+if [[ ${OF_NATIVE_LAB:-0} == 76 && ${2:-} == --lab-* ]]; then
+    title=PPSA99320
+    name=OpenFrame-Present-PPSA99320.exfat
+fi
 cd "$1"
 [[ ! -e "$name" && ! -L "$name" ]] || { echo "Image already exists" >&2; exit 1; }
 sha256sum --check --strict SHA256SUMS

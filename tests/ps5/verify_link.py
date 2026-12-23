@@ -22,7 +22,7 @@ def modules(path):
                 "libSceLibcInternal.sprx", "libSceSystemService.sprx", "libkernel.sprx"}
     if standalone60:
         expected.remove("libSceVideoOut.sprx")
-    elif sponza or (present and not (video46 or hdr63 or hdr64 or init59)):
+    elif sponza or (present and not (video46 or hdr63 or hdr64 or sdr73 or init59)):
         expected.update(("libScePad.sprx", "libSceUserService.sprx"))
     if path == elf:
         expected = {name.replace(".sprx", ".prx") for name in expected}
@@ -36,6 +36,8 @@ hdr64 = (sys.argv[3:] == ["lab-hangar"] or scene68) and os.environ.get("OF_NATIV
 hdr63 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_SURFACE63") == "1"
 video46 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_SURFACE46") == "1"
 init59 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_NATIVE_LAB") == "init59"
+scene76 = lab_viewer and os.environ.get("OF_NATIVE_LAB") == "76"
+sdr73 = scene76 or (sys.argv[3:] == ["present"] and os.environ.get("OF_NATIVE_LAB") == "73")
 standalone60 = sys.argv[3:] == ["lab-hangar"] and os.environ.get("OF_NATIVE_LAB") == "60"
 require(lab_viewer or len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] in ("probe", "sponza", "hangar", "present")),
         "Expected PIE ELF [probe|sponza|hangar|present|lab-hangar|lab-sponza]")
@@ -58,16 +60,23 @@ if "of_fg_record" in code:
 required = ("lab_plan", "gpu_source", "lab_confirm", "lab_check", "producer_start",
             "gpu_render", "radv_CreateComputePipelines", "vk_common_CmdDispatch") if present else (
                 scene if sponza else probe)
-if standalone60 or hdr64:
-    if not scene68:
+if standalone60 or hdr64 or sdr73:
+    if not (scene68 or scene76):
         common = ("_start", "main")
     required = ("lab_init59_run", "gpu_attach", "gpu_render", "native_record")
     if hdr64:
         required = ("gpu_source", "gpu_attach", "gpu_render", "native_record", "gpu_memory63")
         if os.environ.get("OF_RUNTIME67") == "1":
             required += ("of66_open", "of66_close", "of66_process", "of66_reset", "of66_memory")
+    if sdr73:
+        required = ("of_agc_query", "of_agc_initialize_profile", "of_agc_register_surface",
+                    "of_agc_submit_frame", "of_agc_generate_frame", "of_agc_get_telemetry",
+                    "of_agc_shutdown", "native_record")
     forbidden = [name for name in code if re.match(r"vk|radv_|ac_|aco_|vulkan", name, re.I)]
-    if scene68:
+    if scene76:
+        required += ("viewer_frame", "radv_CreateGraphicsPipelines", "sp_record_direct", "launch69", "poll69")
+        require("sp_record_final" not in code, "Unexpected transfer path")
+    elif scene68:
         required += ("viewer_frame", "radv_CreateGraphicsPipelines", "of66_process")
         if os.environ.get("OF_ASYNC69"):
             required += ("sp_record_direct", "launch69", "poll69")
@@ -109,7 +118,7 @@ require("fe10" in header and "FreeBSD" in header, "Unexpected target ELF type")
 modules(pie)
 dynamic, names = modules(elf)
 imports = output("llvm-nm", "-D", "-u", pie).splitlines()
-if init59 or standalone60 or hdr64:
+if init59 or standalone60 or hdr64 or sdr73:
     require({"sceAgcInit", "sceAgcDriverSubmitDcb"} <= {line.split()[-1] for line in imports},
             "Missing standalone AGC imports")
 if video46 or hdr63 or hdr64:

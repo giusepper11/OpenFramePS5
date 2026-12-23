@@ -7,6 +7,31 @@ from resize50 import audit_dispatch, audit_images, candidates, parse, resize_man
 
 
 class AuditTest(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("OF_NGP_KIT"), "private kit unavailable")
+    def test_parallel_scratch_preserves_producers(self):
+        from pack65 import split_scratch
+
+        def trace(text):
+            writers, reads, passes = {}, [], []
+            for line in text.splitlines():
+                fields = line.split()
+                if line.startswith("pass "):
+                    passes.append(line)
+                elif line.startswith("bind ") and fields[2] == "write":
+                    writers[fields[3]] = (len(passes), fields[1])
+                elif line.startswith("bind ") and fields[2] == "read":
+                    reads.append((len(passes), fields[1], writers.get(fields[3],fields[3])))
+            return passes, reads
+
+        for flow,w,h in ((33,1920,1080),(50,1920,1080),(33,2560,1440),(33,3840,2160)):
+            source = Path(os.environ["OF_NGP_KIT"]) / f"data/pack_3840x2160_f{flow}.txt"
+            graph = resize_manifest(source,w,h,flow)
+            self.assertIn(f" {w*flow//100} {h*flow//100} work",
+                          next(row for row in graph.splitlines() if row.startswith("image PYR[0] ")))
+            parallel = split_scratch(graph)
+            self.assertNotEqual(graph, parallel)
+            self.assertEqual(trace(graph), trace(parallel))
+
     def test_binding_and_candidate_intersection(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "graph.txt"

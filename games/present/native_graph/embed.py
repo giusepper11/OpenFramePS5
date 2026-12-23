@@ -1,4 +1,4 @@
-"""Embed pinned private SDR packs, optionally including Lab 50 experimental sizes."""
+"""Embed verified private graph packs for the selected lab or SDK."""
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -18,6 +18,27 @@ if os.getenv("OF_NATIVE_LAB") == "64":
     if os.getenv("OF_COMPACT65") == "1":
         packs = {33: (out / "flow65.ngp",
                       "3342ef7d1ebd88e12280baf5a08f8272567c49ac313d60122febfe144a9bf668")}
+        if os.getenv("OF_SDK72") == "1":
+            from build_lsfg4 import AUTO_PACKS
+            hdr = {
+                1080: "197b9214c1cabc8631768ef68ffbab9157602e3da43fe8b0afc6afa952a0645f",
+                1440: "398aad0665aa3e7896a9c6eca72c7e6276b82709fbce44a337fcc41acb5d0413",
+                2160: "c89be58547b1a536d2db50760f4dde2b19797dc55707a36b5ff9558a3962fd25",
+            }
+            sdr = {
+                1080: "fcba4eb5710ed6ae3fe4cf956576effbe7f86d7c5fdc2e4b57a11c0aa2361b3f",
+                1440: "fe02cbac868a9e3394ee46ee6e17f9af2df7e60f75a35a02563958cc58090cd7",
+                2160: "0a4ab65ebcf5d25abf1a4932c5698e2578847a26e890bcc9057642b55575703a",
+            }
+            for height, digest in AUTO_PACKS.items():
+                folder = out / f"profile{height}"
+                packs[f"sdr{height}"] = folder / "parallel.ngp", sdr[height]
+                packs[33 if height == 2160 else f"hdr{height}"] = folder / "parallel_hdr.ngp", hdr[height]
+                if height == 1080:
+                    if os.getenv("OF_COMPARE74") == "1":
+                        packs["reference74"] = folder / "sdr.ngp", digest
+                    packs["sdr1080f50"] = (folder / "parallel50.ngp",
+                        "c7c2419c4363acb486a6461a0cdf608f8fd32183fffb6d7f69f7e5c0aba7c3aa")
 elif os.getenv("OF_AUTO51"):
     from build_lsfg4 import AUTO_PACKS
     for height, expected in AUTO_PACKS.items():

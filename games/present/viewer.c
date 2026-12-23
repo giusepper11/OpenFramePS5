@@ -41,7 +41,7 @@ int viewer_open(of_fsr_radv_device *device)
     sp_scene scene={0};
     if (!sp_load(&scene,path)) return 0;
     memcpy(poses,scene.cameras,sizeof poses);
-#ifdef LAB_SCENE68
+#if defined(LAB_SCENE68) && !defined(LAB_SCENE76)
     renderer=sp_create(&scene,3840,2160,&error);
 #else
     renderer=sp_create(&scene,LAB_W,LAB_H,&error);
@@ -79,7 +79,13 @@ VkCommandBuffer viewer_frame(unsigned scene,unsigned id,VkBuffer destination,VkD
     /* Repeat the smooth eight-second camera orbit without a pose cut. */
     camera.elapsed=(id%240)/30.f;
 #else
-#ifdef LAB_COMPARE72
+#ifdef LAB_SCENE76
+    extern unsigned half76;
+    camera.elapsed=(2*id+half76)/30.f;
+#ifdef SP_HANGAR
+    tick=2*id+half76;
+#endif
+#elif defined(LAB_COMPARE72)
     extern unsigned half72;
     camera.elapsed=(id+half72*.5f)/30.f;
 #else

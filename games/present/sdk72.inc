@@ -41,8 +41,8 @@ static int setup72(void)
         }
         if (!i) {
             of_agc_surface fallback=s;
-            fallback.width=1920;
-            fallback.height=1080;
+            fallback.width=1280;
+            fallback.height=720;
             fallback.layout=OF_AGC_SDR8;
             if (of_agc_register_surface(i,&fallback)!=OF_AGC_BYPASS) return 0;
         }
